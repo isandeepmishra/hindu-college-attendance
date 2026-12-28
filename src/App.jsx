@@ -1,21 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  signInAnonymously,
-  signInWithCustomToken,
-  onAuthStateChanged,
-} from 'firebase/auth';
-import {
-  getFirestore,
-  collection,
-  doc,
-  setDoc,
-  addDoc,
-  updateDoc,
-  onSnapshot,
-  writeBatch,
-} from 'firebase/firestore';
 import {
   Calendar,
   Users,
@@ -39,12 +22,12 @@ import {
   GraduationCap,
 } from 'lucide-react';
 
-// --- Firebase Initialization (Mandatory Pattern) ---
-const firebaseConfig = JSON.parse(__firebase_config);
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'hindu-college-amritsar';
+// --- Storage Keys (Works offline & on Vercel without Firebase setup) ---
+const STORAGE_KEYS = {
+  staff: 'hca_staff_v1',
+  attendance: 'hca_attendance_v1',
+  leaves: 'hca_leaves_v1',
+};
 
 // --- Constants & Seed Data ---
 const DEPARTMENTS = ['All', 'Teaching', 'Non-Teaching', 'Admin', 'Lab Staff'];
@@ -179,6 +162,15 @@ const buildSeedLeaves = (today) => [
   },
 ];
 
+const loadFromStorage = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 // --- Helper Badge Components ---
 const StatusBadge = ({ status }) => {
   const styles = {
@@ -220,19 +212,30 @@ const DeptBadge = ({ dept }) => {
 };
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [authReady, setAuthReady] = useState(false);
-
   // Navigation & Roles
   const [role, setRole] = useState('operator'); // 'operator' | 'principal'
   const [operatorTab, setOperatorTab] = useState('attendance'); // 'attendance' | 'leave' | 'directory' | 'tracker'
   const [selectedDate, setSelectedDate] = useState(getTodayString());
 
-  // Firestore synced state
-  const [staffList, setStaffList] = useState([]);
-  const [attendanceDocs, setAttendanceDocs] = useState([]);
-  const [leaveRequests, setLeaveRequests] = useState([]);
-  const [loadingData, setLoadingData] = useState(true);
+  // State persisted in localStorage
+  const [staffList, setStaffList] = useState(() =>
+    loadFromStorage(STORAGE_KEYS.staff, SEED_STAFF)
+  );
+  const [attendanceDocs, setAttendanceDocs] = useState(() => {
+    const today = getTodayString();
+    const initialRecords = {};
+    SEED_STAFF.forEach((s) => {
+      if (s.id === 'staff-2' || s.id === 'staff-6') initialRecords[s.id] = 'On Leave';
+      else if (s.id === 'staff-8') initialRecords[s.id] = 'Half Day';
+      else initialRecords[s.id] = 'Present';
+    });
+    return loadFromStorage(STORAGE_KEYS.attendance, [
+      { date: today, id: today, records: initialRecords, updatedAt: new Date().toISOString() },
+    ]);
+  });
+  const [leaveRequests, setLeaveRequests] = useState(() =>
+    loadFromStorage(STORAGE_KEYS.leaves, buildSeedLeaves(getTodayString()))
+  );
 
   // Local draft state for attendance marking
   const [draftAttendance, setDraftAttendance] = useState({});
@@ -264,7 +267,7 @@ export default function App() {
   });
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
-  // Toast notification state (replaces alert/confirm)
+  // Toast notification state
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -273,112 +276,24 @@ export default function App() {
     }, 3500);
   };
 
-  // --- 1. One-time Firebase Auth Initialization ---
+  // Persist changes to localStorage
   useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (err) {
-        console.error('Auth error:', err);
-      }
-    };
-    initAuth();
+    try {
+      localStorage.setItem(STORAGE_KEYS.staff, JSON.stringify(staffList));
+    } catch {}
+  }, [staffList]);
 
-    const unsubscribe = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setAuthReady(true);
-    });
-    return () => unsubscribe();
-  }, []);
-
-  // --- 2. Real-time Firestore Subscriptions & Auto-Seeding ---
   useEffect(() => {
-    if (!user) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendanceDocs));
+    } catch {}
+  }, [attendanceDocs]);
 
-    const staffCol = collection(db, 'artifacts', appId, 'public', 'data', 'staff');
-    const attendanceCol = collection(db, 'artifacts', appId, 'public', 'data', 'attendance');
-    const leavesCol = collection(db, 'artifacts', appId, 'public', 'data', 'leaves');
-
-    let seededOnce = false;
-
-    const unsubStaff = onSnapshot(
-      staffCol,
-      async (snap) => {
-        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        if (items.length === 0 && !seededOnce) {
-          seededOnce = true;
-          try {
-            const batch = writeBatch(db);
-            SEED_STAFF.forEach((s) => {
-              const ref = doc(db, 'artifacts', appId, 'public', 'data', 'staff', s.id);
-              batch.set(ref, s);
-            });
-            const today = getTodayString();
-            const initialRecords = {};
-            SEED_STAFF.forEach((s) => {
-              if (s.id === 'staff-2' || s.id === 'staff-6') {
-                initialRecords[s.id] = 'On Leave';
-              } else if (s.id === 'staff-8') {
-                initialRecords[s.id] = 'Half Day';
-              } else {
-                initialRecords[s.id] = 'Present';
-              }
-            });
-            const attRef = doc(db, 'artifacts', appId, 'public', 'data', 'attendance', today);
-            batch.set(attRef, {
-              date: today,
-              records: initialRecords,
-              updatedAt: new Date().toISOString(),
-            });
-            buildSeedLeaves(today).forEach((l) => {
-              const lRef = doc(db, 'artifacts', appId, 'public', 'data', 'leaves', l.id);
-              batch.set(lRef, l);
-            });
-            await batch.commit();
-          } catch (seedErr) {
-            console.error('Seed error:', seedErr);
-          }
-        } else {
-          items.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-          setStaffList(items);
-          setLoadingData(false);
-        }
-      },
-      (err) => {
-        console.error('Staff snapshot error:', err);
-        setLoadingData(false);
-      }
-    );
-
-    const unsubAtt = onSnapshot(
-      attendanceCol,
-      (snap) => {
-        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setAttendanceDocs(docs);
-      },
-      (err) => console.error('Attendance snapshot error:', err)
-    );
-
-    const unsubLeaves = onSnapshot(
-      leavesCol,
-      (snap) => {
-        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        items.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        setLeaveRequests(items);
-      },
-      (err) => console.error('Leaves snapshot error:', err)
-    );
-
-    return () => {
-      unsubStaff();
-      unsubAtt();
-      unsubLeaves();
-    };
-  }, [user]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.leaves, JSON.stringify(leaveRequests));
+    } catch {}
+  }, [leaveRequests]);
 
   // Sync draftAttendance whenever selectedDate or saved attendanceDocs change
   const savedDayRecords = useMemo(() => {
@@ -455,140 +370,144 @@ export default function App() {
     });
   };
 
-  const handleSaveAttendance = async () => {
-    if (!user) return;
+  const handleSaveAttendance = () => {
     setSavingAttendance(true);
-    try {
-      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'attendance', selectedDate);
-      await setDoc(ref, {
+    setAttendanceDocs((prev) => {
+      const exists = prev.some((d) => d.id === selectedDate || d.date === selectedDate);
+      const updatedDoc = {
+        id: selectedDate,
         date: selectedDate,
-        records: draftAttendance,
+        records: { ...draftAttendance },
         updatedAt: new Date().toISOString(),
         updatedBy: 'Data Feeder',
-      });
-      showToast(`Attendance saved for ${selectedDate}!`, 'success');
-    } catch (err) {
-      console.error('Save attendance error:', err);
-      showToast('Failed to save attendance. Please try again.', 'error');
-    } finally {
-      setSavingAttendance(false);
-    }
+      };
+      if (exists) {
+        return prev.map((d) =>
+          d.id === selectedDate || d.date === selectedDate ? updatedDoc : d
+        );
+      }
+      return [...prev, updatedDoc];
+    });
+    setSavingAttendance(false);
+    showToast(`Attendance saved for ${selectedDate}!`, 'success');
   };
 
-  const handleSubmitLeave = async (e) => {
+  const handleSubmitLeave = (e) => {
     e.preventDefault();
-    if (!user || !leaveForm.staffId || !leaveForm.reason.trim()) {
+    if (!leaveForm.staffId || !leaveForm.reason.trim()) {
       showToast('Please select a staff member and provide a reason.', 'error');
       return;
     }
     setSubmittingLeave(true);
-    try {
-      const member = staffList.find((s) => s.id === leaveForm.staffId);
-      const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'leaves');
-      await addDoc(colRef, {
-        staffId: leaveForm.staffId,
-        staffName: member?.name || 'Unknown',
-        designation: member?.designation || '',
-        department: member?.department || '',
-        leaveType: leaveForm.leaveType,
-        startDate: leaveForm.startDate,
-        endDate: leaveForm.endDate,
-        reason: leaveForm.reason.trim(),
-        status: 'Pending',
-        remarks: '',
-        createdAt: new Date().toISOString(),
-      });
-      setLeaveForm({
-        staffId: '',
-        leaveType: 'Casual Leave',
-        startDate: selectedDate,
-        endDate: selectedDate,
-        reason: '',
-      });
-      showToast('Leave request sent to Principal for approval.', 'success');
-      setOperatorTab('tracker');
-    } catch (err) {
-      console.error('Submit leave error:', err);
-      showToast('Failed to submit leave request.', 'error');
-    } finally {
-      setSubmittingLeave(false);
-    }
+    const member = staffList.find((s) => s.id === leaveForm.staffId);
+    const newLeave = {
+      id: `leave-${Date.now()}`,
+      staffId: leaveForm.staffId,
+      staffName: member?.name || 'Unknown',
+      designation: member?.designation || '',
+      department: member?.department || '',
+      leaveType: leaveForm.leaveType,
+      startDate: leaveForm.startDate,
+      endDate: leaveForm.endDate,
+      reason: leaveForm.reason.trim(),
+      status: 'Pending',
+      remarks: '',
+      createdAt: new Date().toISOString(),
+    };
+    setLeaveRequests((prev) => [newLeave, ...prev]);
+    setLeaveForm({
+      staffId: '',
+      leaveType: 'Casual Leave',
+      startDate: selectedDate,
+      endDate: selectedDate,
+      reason: '',
+    });
+    setSubmittingLeave(false);
+    showToast('Leave request sent to Principal for approval.', 'success');
+    setOperatorTab('tracker');
   };
 
-  const handleAddStaff = async (e) => {
+  const handleAddStaff = (e) => {
     e.preventDefault();
-    if (!user || !staffForm.name.trim() || !staffForm.designation.trim()) {
+    if (!staffForm.name.trim() || !staffForm.designation.trim()) {
       showToast('Please enter staff name and designation.', 'error');
       return;
     }
     setSubmittingStaff(true);
-    try {
-      const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'staff');
-      await addDoc(colRef, {
-        name: staffForm.name.trim(),
-        designation: staffForm.designation.trim(),
-        department: staffForm.department,
-        staffType: staffForm.staffType,
-        subject: staffForm.subject.trim() || staffForm.department,
-        createdAt: new Date().toISOString(),
-      });
-      setStaffForm({
-        name: '',
-        designation: '',
-        department: 'Teaching',
-        staffType: 'Permanent',
-        subject: '',
-      });
-      showToast('New staff member added to directory.', 'success');
-    } catch (err) {
-      console.error('Add staff error:', err);
-      showToast('Failed to add staff member.', 'error');
-    } finally {
-      setSubmittingStaff(false);
-    }
+    const newStaff = {
+      id: `staff-${Date.now()}`,
+      name: staffForm.name.trim(),
+      designation: staffForm.designation.trim(),
+      department: staffForm.department,
+      staffType: staffForm.staffType,
+      subject: staffForm.subject.trim() || staffForm.department,
+      createdAt: new Date().toISOString(),
+    };
+    setStaffList((prev) =>
+      [...prev, newStaff].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+    );
+    setStaffForm({
+      name: '',
+      designation: '',
+      department: 'Teaching',
+      staffType: 'Permanent',
+      subject: '',
+    });
+    setSubmittingStaff(false);
+    showToast('New staff member added to directory.', 'success');
   };
 
-  const handleLeaveDecision = async (leave, decision) => {
-    if (!user) return;
+  const handleLeaveDecision = (leave, decision) => {
     const remarks = (remarksMap[leave.id] || '').trim();
-    try {
-      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'leaves', leave.id);
-      await updateDoc(ref, {
-        status: decision,
-        remarks:
-          remarks ||
-          (decision === 'Approved'
-            ? 'Approved by Principal.'
-            : 'Disapproved by Principal.'),
-        decidedAt: new Date().toISOString(),
-        decidedBy: 'Dr. Rakesh Kumar (Principal)',
-      });
-      // If approved and leave covers selected date, auto-mark On Leave in attendance
-      if (
-        decision === 'Approved' &&
-        leave.startDate <= selectedDate &&
-        leave.endDate >= selectedDate
-      ) {
+    setLeaveRequests((prev) =>
+      prev.map((l) =>
+        l.id === leave.id
+          ? {
+              ...l,
+              status: decision,
+              remarks:
+                remarks ||
+                (decision === 'Approved'
+                  ? 'Approved by Principal.'
+                  : 'Disapproved by Principal.'),
+              decidedAt: new Date().toISOString(),
+              decidedBy: 'Dr. Rakesh Kumar (Principal)',
+            }
+          : l
+      )
+    );
+
+    if (
+      decision === 'Approved' &&
+      leave.startDate <= selectedDate &&
+      leave.endDate >= selectedDate
+    ) {
+      setAttendanceDocs((prev) => {
         const updatedRecords = {
           ...savedDayRecords,
           ...draftAttendance,
           [leave.staffId]: leave.leaveType === 'Half Day' ? 'Half Day' : 'On Leave',
         };
-        const attRef = doc(db, 'artifacts', appId, 'public', 'data', 'attendance', selectedDate);
-        await setDoc(attRef, {
+        const exists = prev.some((d) => d.id === selectedDate || d.date === selectedDate);
+        const updatedDoc = {
+          id: selectedDate,
           date: selectedDate,
           records: updatedRecords,
           updatedAt: new Date().toISOString(),
-        });
-      }
-      showToast(
-        `Leave ${decision.toLowerCase()} for ${leave.staffName}.`,
-        decision === 'Approved' ? 'success' : 'error'
-      );
-    } catch (err) {
-      console.error('Leave decision error:', err);
-      showToast('Could not update leave status.', 'error');
+        };
+        if (exists) {
+          return prev.map((d) =>
+            d.id === selectedDate || d.date === selectedDate ? updatedDoc : d
+          );
+        }
+        return [...prev, updatedDoc];
+      });
     }
+
+    showToast(
+      `Leave ${decision.toLowerCase()} for ${leave.staffName}.`,
+      decision === 'Approved' ? 'success' : 'error'
+    );
   };
 
   const handleExportCSV = () => {
@@ -618,17 +537,6 @@ export default function App() {
   const handlePrint = () => {
     window.print();
   };
-
-  if (!authReady || loadingData) {
-    return (
-      <div className="min-h-screen bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-[#0F2547]">
-        <div className="w-12 h-12 border-4 border-[#0F2547] border-t-[#C59B27] rounded-full animate-spin mb-4" />
-        <p className="text-sm font-semibold tracking-wide uppercase">
-          Loading Hindu College, Amritsar Portal...
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 font-sans">
@@ -718,7 +626,8 @@ export default function App() {
                   : 'Operator / Data Feeder Console'}
               </p>
               <p className="text-sm font-bold text-[#0F2547]">
-                Date: {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
+                Date:{' '}
+                {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-IN', {
                   weekday: 'long',
                   day: 'numeric',
                   month: 'long',
@@ -741,12 +650,9 @@ export default function App() {
           </div>
         </div>
 
-        {/* ============================================================ */}
-        {/* 1. OPERATOR / DATA FEEDER VIEW                               */}
-        {/* ============================================================ */}
+        {/* 1. OPERATOR / DATA FEEDER VIEW */}
         {role === 'operator' && (
           <div className="space-y-5">
-            {/* Operator Sub-Navigation Tabs */}
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 print:hidden">
               {[
                 { id: 'attendance', label: 'Daily Attendance', icon: ClipboardList },
@@ -773,7 +679,6 @@ export default function App() {
               })}
             </div>
 
-            {/* --- TAB A: Daily Attendance Sheet --- */}
             {operatorTab === 'attendance' && (
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-slate-50/60">
@@ -892,7 +797,6 @@ export default function App() {
               </div>
             )}
 
-            {/* --- TAB B: Add Leave Entry Form --- */}
             {operatorTab === 'leave' && (
               <div className="max-w-2xl bg-white rounded-xl border border-slate-200 shadow-sm p-6">
                 <h2 className="text-lg font-bold text-[#0F2547] mb-1">
@@ -996,7 +900,6 @@ export default function App() {
               </div>
             )}
 
-            {/* --- TAB C: Leave Status Tracker --- */}
             {operatorTab === 'tracker' && (
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/60">
@@ -1058,7 +961,6 @@ export default function App() {
               </div>
             )}
 
-            {/* --- TAB D: Manage Staff Directory --- */}
             {operatorTab === 'directory' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
@@ -1200,12 +1102,9 @@ export default function App() {
           </div>
         )}
 
-        {/* ============================================================ */}
-        {/* 2. PRINCIPAL DASHBOARD (Dr. Rakesh Kumar)                    */}
-        {/* ============================================================ */}
+        {/* 2. PRINCIPAL DASHBOARD */}
         {role === 'principal' && (
           <div className="space-y-6">
-            {/* Top Summary KPI Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-slate-500 mb-2">
@@ -1260,7 +1159,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Pending Leave Approvals Queue */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden print:hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 bg-amber-50/60 flex items-center justify-between">
                 <div>
@@ -1342,7 +1240,6 @@ export default function App() {
               )}
             </div>
 
-            {/* Daily Attendance Overview & Export */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-slate-50/60">
                 <div>
