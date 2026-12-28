@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.hindu_college_attendance.twa",
+        "sha256_cert_fingerprints": ["69:8C:93:34:7A:D1:E2:AF:CF:D5:32:E9:3C:0B:C8:C5:F8:8A:52:8A:64:67:89:F3:DD:D6:16:4B:75:7B:A6:BC"]
+      }
+    }]
