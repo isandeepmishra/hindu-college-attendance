@@ -1,4 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import {
+  getFirestore,
+  collection,
+  doc,
+  onSnapshot,
+  setDoc,
+  addDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import {
   Calendar,
   Users,
@@ -21,12 +31,18 @@ import {
   UserPlus,
 } from 'lucide-react';
 
-// --- Storage Keys (Works offline & on Vercel without Firebase setup) ---
-const STORAGE_KEYS = {
-  staff: 'hca_staff_v1',
-  attendance: 'hca_attendance_v1',
-  leaves: 'hca_leaves_v1',
+// --- Firebase Configuration ---
+const firebaseConfig = {
+  apiKey: "AIzaSyBfyc-kn9RTSpGegjaTziuOikdPXklihug",
+  authDomain: "hindu-college-attendance.firebaseapp.com",
+  projectId: "hindu-college-attendance",
+  storageBucket: "hindu-college-attendance.firebasestorage.app",
+  messagingSenderId: "362742028936",
+  appId: "1:362742028936:web:5db7e5ac7aacf5cec8dd3d",
 };
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
 
 // --- Constants & Seed Data ---
 const DEPARTMENTS = ['All', 'Teaching', 'Non-Teaching', 'Admin', 'Lab Staff'];
@@ -48,127 +64,17 @@ const getTodayString = () => {
 };
 
 const SEED_STAFF = [
-  {
-    id: 'staff-1',
-    name: 'Dr. J. P. Singh',
-    designation: 'Professor & HOD',
-    department: 'Teaching',
-    staffType: 'Permanent',
-    subject: 'Commerce',
-  },
-  {
-    id: 'staff-2',
-    name: 'Prof. Sanjay Khanna',
-    designation: 'Associate Professor',
-    department: 'Teaching',
-    staffType: 'Permanent',
-    subject: 'Economics',
-  },
-  {
-    id: 'staff-3',
-    name: 'Ritu Jaitley',
-    designation: 'Assistant Professor',
-    department: 'Teaching',
-    staffType: 'Permanent',
-    subject: 'English Literature',
-  },
-  {
-    id: 'staff-4',
-    name: 'Dr. Meenakshi Sharma',
-    designation: 'Associate Professor',
-    department: 'Teaching',
-    staffType: 'Permanent',
-    subject: 'Computer Science',
-  },
-  {
-    id: 'staff-5',
-    name: 'Lalit Sharma',
-    designation: 'Office Superintendent',
-    department: 'Admin',
-    staffType: 'Permanent',
-    subject: 'Administration',
-  },
-  {
-    id: 'staff-6',
-    name: 'Joginder Sharma',
-    designation: 'Senior Clerk',
-    department: 'Non-Teaching',
-    staffType: 'Permanent',
-    subject: 'Accounts',
-  },
-  {
-    id: 'staff-7',
-    name: 'Harpreet Kaur',
-    designation: 'Lab Assistant',
-    department: 'Lab Staff',
-    staffType: 'Permanent',
-    subject: 'Physics Lab',
-  },
-  {
-    id: 'staff-8',
-    name: 'Rajesh Verma',
-    designation: 'Lab Technician',
-    department: 'Lab Staff',
-    staffType: 'Contractual',
-    subject: 'Chemistry Lab',
-  },
-  {
-    id: 'staff-9',
-    name: 'Sunita Rani',
-    designation: 'Library Restorer',
-    department: 'Non-Teaching',
-    staffType: 'Permanent',
-    subject: 'Central Library',
-  },
-  {
-    id: 'staff-10',
-    name: 'Vikramjit Singh',
-    designation: 'Data Entry Operator',
-    department: 'Admin',
-    staffType: 'Contractual',
-    subject: 'Principal Office',
-  },
+  { id: 'staff-1', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce' },
+  { id: 'staff-2', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics' },
+  { id: 'staff-3', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature' },
+  { id: 'staff-4', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science' },
+  { id: 'staff-5', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration' },
+  { id: 'staff-6', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts' },
+  { id: 'staff-7', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab' },
+  { id: 'staff-8', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab' },
+  { id: 'staff-9', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library' },
+  { id: 'staff-10', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office' },
 ];
-
-const buildSeedLeaves = (today) => [
-  {
-    id: 'leave-seed-1',
-    staffId: 'staff-2',
-    staffName: 'Prof. Sanjay Khanna',
-    designation: 'Associate Professor',
-    department: 'Teaching',
-    leaveType: 'Casual Leave',
-    startDate: today,
-    endDate: today,
-    reason: 'Urgent family work in Chandigarh.',
-    status: 'Pending',
-    remarks: '',
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'leave-seed-2',
-    staffId: 'staff-6',
-    staffName: 'Joginder Sharma',
-    designation: 'Senior Clerk',
-    department: 'Non-Teaching',
-    leaveType: 'Medical Leave',
-    startDate: today,
-    endDate: today,
-    reason: 'Routine medical checkup at Civil Hospital.',
-    status: 'Pending',
-    remarks: '',
-    createdAt: new Date(Date.now() - 3600000).toISOString(),
-  },
-];
-
-const loadFromStorage = (key, fallback) => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-};
 
 // --- Helper Badge Components ---
 const StatusBadge = ({ status }) => {
@@ -211,42 +117,24 @@ const DeptBadge = ({ dept }) => {
 };
 
 export default function App() {
-  // Navigation & Roles
-  const [role, setRole] = useState('operator'); // 'operator' | 'principal'
-  const [operatorTab, setOperatorTab] = useState('attendance'); // 'attendance' | 'leave' | 'directory' | 'tracker'
+  const [role, setRole] = useState('operator');
+  const [operatorTab, setOperatorTab] = useState('attendance');
   const [selectedDate, setSelectedDate] = useState(getTodayString());
 
-  // State persisted in localStorage
-  const [staffList, setStaffList] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.staff, SEED_STAFF)
-  );
-  const [attendanceDocs, setAttendanceDocs] = useState(() => {
-    const today = getTodayString();
-    const initialRecords = {};
-    SEED_STAFF.forEach((s) => {
-      if (s.id === 'staff-2' || s.id === 'staff-6') initialRecords[s.id] = 'On Leave';
-      else if (s.id === 'staff-8') initialRecords[s.id] = 'Half Day';
-      else initialRecords[s.id] = 'Present';
-    });
-    return loadFromStorage(STORAGE_KEYS.attendance, [
-      { date: today, id: today, records: initialRecords, updatedAt: new Date().toISOString() },
-    ]);
-  });
-  const [leaveRequests, setLeaveRequests] = useState(() =>
-    loadFromStorage(STORAGE_KEYS.leaves, buildSeedLeaves(getTodayString()))
-  );
+  // Live Firestore State
+  const [staffList, setStaffList] = useState([]);
+  const [attendanceDocs, setAttendanceDocs] = useState([]);
+  const [leaveRequests, setLeaveRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  // Local draft state for attendance marking
+  // Local UI State
   const [draftAttendance, setDraftAttendance] = useState({});
   const [deptFilter, setDeptFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [principalStatusFilter, setPrincipalStatusFilter] = useState('All');
   const [savingAttendance, setSavingAttendance] = useState(false);
-
-  // Principal remarks map keyed by leaveId
   const [remarksMap, setRemarksMap] = useState({});
 
-  // Add Leave Form state
   const [leaveForm, setLeaveForm] = useState({
     staffId: '',
     leaveType: 'Casual Leave',
@@ -256,7 +144,6 @@ export default function App() {
   });
   const [submittingLeave, setSubmittingLeave] = useState(false);
 
-  // Add Staff Form state
   const [staffForm, setStaffForm] = useState({
     name: '',
     designation: '',
@@ -266,7 +153,6 @@ export default function App() {
   });
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
-  // Toast notification state
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -275,26 +161,40 @@ export default function App() {
     }, 3500);
   };
 
-  // Persist changes to localStorage
+  // Real-time Listeners (Firestore)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.staff, JSON.stringify(staffList));
-    } catch {}
-  }, [staffList]);
+    const unsubStaff = onSnapshot(collection(db, 'staff'), async (snapshot) => {
+      if (snapshot.empty) {
+        // Seed initial staff once if Firestore is empty
+        for (const s of SEED_STAFF) {
+          await setDoc(doc(db, 'staff', s.id), s);
+        }
+      } else {
+        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        setStaffList(list);
+      }
+      setLoading(false);
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.attendance, JSON.stringify(attendanceDocs));
-    } catch {}
-  }, [attendanceDocs]);
+    const unsubAttendance = onSnapshot(collection(db, 'attendance'), (snapshot) => {
+      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setAttendanceDocs(docs);
+    });
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.leaves, JSON.stringify(leaveRequests));
-    } catch {}
-  }, [leaveRequests]);
+    const unsubLeaves = onSnapshot(collection(db, 'leaves'), (snapshot) => {
+      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setLeaveRequests(list);
+    });
 
-  // Sync draftAttendance whenever selectedDate or saved attendanceDocs change
+    return () => {
+      unsubStaff();
+      unsubAttendance();
+      unsubLeaves();
+    };
+  }, []);
+
   const savedDayRecords = useMemo(() => {
     const found = attendanceDocs.find((d) => d.id === selectedDate || d.date === selectedDate);
     return found?.records || {};
@@ -308,7 +208,6 @@ export default function App() {
     setDraftAttendance(nextDraft);
   }, [staffList, savedDayRecords, selectedDate]);
 
-  // --- Computed Metrics for Selected Date ---
   const kpiStats = useMemo(() => {
     const total = staffList.length;
     let present = 0;
@@ -354,7 +253,7 @@ export default function App() {
     [leaveRequests]
   );
 
-  // --- Handlers ---
+  // --- Handlers (Save to Firestore) ---
   const handleMarkStatus = (staffId, status) => {
     setDraftAttendance((prev) => ({ ...prev, [staffId]: status }));
   };
@@ -369,144 +268,129 @@ export default function App() {
     });
   };
 
-  const handleSaveAttendance = () => {
+  const handleSaveAttendance = async () => {
     setSavingAttendance(true);
-    setAttendanceDocs((prev) => {
-      const exists = prev.some((d) => d.id === selectedDate || d.date === selectedDate);
-      const updatedDoc = {
-        id: selectedDate,
+    try {
+      await setDoc(doc(db, 'attendance', selectedDate), {
         date: selectedDate,
         records: { ...draftAttendance },
         updatedAt: new Date().toISOString(),
         updatedBy: 'Data Feeder',
-      };
-      if (exists) {
-        return prev.map((d) =>
-          d.id === selectedDate || d.date === selectedDate ? updatedDoc : d
-        );
-      }
-      return [...prev, updatedDoc];
-    });
+      });
+      showToast(`Attendance synced live for ${selectedDate}!`, 'success');
+    } catch (err) {
+      showToast('Error saving attendance. Check Firestore rules.', 'error');
+    }
     setSavingAttendance(false);
-    showToast(`Attendance saved for ${selectedDate}!`, 'success');
   };
 
-  const handleSubmitLeave = (e) => {
+  const handleSubmitLeave = async (e) => {
     e.preventDefault();
     if (!leaveForm.staffId || !leaveForm.reason.trim()) {
       showToast('Please select a staff member and provide a reason.', 'error');
       return;
     }
     setSubmittingLeave(true);
-    const member = staffList.find((s) => s.id === leaveForm.staffId);
-    const newLeave = {
-      id: `leave-${Date.now()}`,
-      staffId: leaveForm.staffId,
-      staffName: member?.name || 'Unknown',
-      designation: member?.designation || '',
-      department: member?.department || '',
-      leaveType: leaveForm.leaveType,
-      startDate: leaveForm.startDate,
-      endDate: leaveForm.endDate,
-      reason: leaveForm.reason.trim(),
-      status: 'Pending',
-      remarks: '',
-      createdAt: new Date().toISOString(),
-    };
-    setLeaveRequests((prev) => [newLeave, ...prev]);
-    setLeaveForm({
-      staffId: '',
-      leaveType: 'Casual Leave',
-      startDate: selectedDate,
-      endDate: selectedDate,
-      reason: '',
-    });
+    try {
+      const member = staffList.find((s) => s.id === leaveForm.staffId);
+      await addDoc(collection(db, 'leaves'), {
+        staffId: leaveForm.staffId,
+        staffName: member?.name || 'Unknown',
+        designation: member?.designation || '',
+        department: member?.department || '',
+        leaveType: leaveForm.leaveType,
+        startDate: leaveForm.startDate,
+        endDate: leaveForm.endDate,
+        reason: leaveForm.reason.trim(),
+        status: 'Pending',
+        remarks: '',
+        createdAt: new Date().toISOString(),
+      });
+      setLeaveForm({
+        staffId: '',
+        leaveType: 'Casual Leave',
+        startDate: selectedDate,
+        endDate: selectedDate,
+        reason: '',
+      });
+      showToast('Leave request sent live to Principal!', 'success');
+      setOperatorTab('tracker');
+    } catch (err) {
+      showToast('Error submitting leave request.', 'error');
+    }
     setSubmittingLeave(false);
-    showToast('Leave request sent to Principal for approval.', 'success');
-    setOperatorTab('tracker');
   };
 
-  const handleAddStaff = (e) => {
+  const handleAddStaff = async (e) => {
     e.preventDefault();
     if (!staffForm.name.trim() || !staffForm.designation.trim()) {
       showToast('Please enter staff name and designation.', 'error');
       return;
     }
     setSubmittingStaff(true);
-    const newStaff = {
-      id: `staff-${Date.now()}`,
-      name: staffForm.name.trim(),
-      designation: staffForm.designation.trim(),
-      department: staffForm.department,
-      staffType: staffForm.staffType,
-      subject: staffForm.subject.trim() || staffForm.department,
-      createdAt: new Date().toISOString(),
-    };
-    setStaffList((prev) =>
-      [...prev, newStaff].sort((a, b) => (a.name || '').localeCompare(b.name || ''))
-    );
-    setStaffForm({
-      name: '',
-      designation: '',
-      department: 'Teaching',
-      staffType: 'Permanent',
-      subject: '',
-    });
+    try {
+      const id = `staff-${Date.now()}`;
+      await setDoc(doc(db, 'staff', id), {
+        id,
+        name: staffForm.name.trim(),
+        designation: staffForm.designation.trim(),
+        department: staffForm.department,
+        staffType: staffForm.staffType,
+        subject: staffForm.subject.trim() || staffForm.department,
+        createdAt: new Date().toISOString(),
+      });
+      setStaffForm({
+        name: '',
+        designation: '',
+        department: 'Teaching',
+        staffType: 'Permanent',
+        subject: '',
+      });
+      showToast('Staff member added & synced to all devices!', 'success');
+    } catch (err) {
+      showToast('Error adding staff member.', 'error');
+    }
     setSubmittingStaff(false);
-    showToast('New staff member added to directory.', 'success');
   };
 
-  const handleLeaveDecision = (leave, decision) => {
+  const handleLeaveDecision = async (leave, decision) => {
     const remarks = (remarksMap[leave.id] || '').trim();
-    setLeaveRequests((prev) =>
-      prev.map((l) =>
-        l.id === leave.id
-          ? {
-              ...l,
-              status: decision,
-              remarks:
-                remarks ||
-                (decision === 'Approved'
-                  ? 'Approved by Principal.'
-                  : 'Disapproved by Principal.'),
-              decidedAt: new Date().toISOString(),
-              decidedBy: 'Dr. Rakesh Kumar (Principal)',
-            }
-          : l
-      )
-    );
+    try {
+      await updateDoc(doc(db, 'leaves', leave.id), {
+        status: decision,
+        remarks:
+          remarks ||
+          (decision === 'Approved'
+            ? 'Approved by Principal.'
+            : 'Disapproved by Principal.'),
+        decidedAt: new Date().toISOString(),
+        decidedBy: 'Dr. Rakesh Kumar (Principal)',
+      });
 
-    if (
-      decision === 'Approved' &&
-      leave.startDate <= selectedDate &&
-      leave.endDate >= selectedDate
-    ) {
-      setAttendanceDocs((prev) => {
+      if (
+        decision === 'Approved' &&
+        leave.startDate <= selectedDate &&
+        leave.endDate >= selectedDate
+      ) {
         const updatedRecords = {
           ...savedDayRecords,
           ...draftAttendance,
           [leave.staffId]: leave.leaveType === 'Half Day' ? 'Half Day' : 'On Leave',
         };
-        const exists = prev.some((d) => d.id === selectedDate || d.date === selectedDate);
-        const updatedDoc = {
-          id: selectedDate,
+        await setDoc(doc(db, 'attendance', selectedDate), {
           date: selectedDate,
           records: updatedRecords,
           updatedAt: new Date().toISOString(),
-        };
-        if (exists) {
-          return prev.map((d) =>
-            d.id === selectedDate || d.date === selectedDate ? updatedDoc : d
-          );
-        }
-        return [...prev, updatedDoc];
-      });
-    }
+        });
+      }
 
-    showToast(
-      `Leave ${decision.toLowerCase()} for ${leave.staffName}.`,
-      decision === 'Approved' ? 'success' : 'error'
-    );
+      showToast(
+        `Leave ${decision.toLowerCase()} for ${leave.staffName}.`,
+        decision === 'Approved' ? 'success' : 'error'
+      );
+    } catch (err) {
+      showToast('Error updating leave status.', 'error');
+    }
   };
 
   const handleExportCSV = () => {
@@ -539,7 +423,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 font-sans">
-      {/* Custom Toast Notification */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg shadow-xl border text-sm font-medium transition-all print:hidden ${
@@ -561,7 +444,6 @@ export default function App() {
       <header className="bg-[#0F2547] text-white border-b-4 border-[#C59B27] shadow-md print:bg-white print:text-[#0F2547] print:shadow-none">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            {/* College Emblem & Name */}
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-xl bg-white/10 border border-[#C59B27]/60 flex items-center justify-center shrink-0">
                 <img
@@ -580,7 +462,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Role Switcher */}
             <div className="flex items-center bg-[#091830] p-1 rounded-xl border border-white/10 self-start md:self-auto print:hidden">
               <button
                 onClick={() => setRole('operator')}
@@ -614,9 +495,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Global Date Bar */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-lg bg-[#0F2547]/5 text-[#0F2547]">
@@ -653,8 +532,13 @@ export default function App() {
           </div>
         </div>
 
-        {/* 1. OPERATOR / DATA FEEDER VIEW */}
-        {role === 'operator' && (
+        {loading && (
+          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+            Syncing live data from Firebase...
+          </div>
+        )}
+
+        {!loading && role === 'operator' && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 print:hidden">
               {[
@@ -743,31 +627,21 @@ export default function App() {
                         return (
                           <tr key={staff.id} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-sm text-[#0F2547]">
-                                {staff.name}
-                              </div>
+                              <div className="font-semibold text-sm text-[#0F2547]">{staff.name}</div>
                               <div className="text-xs text-slate-500">
-                                {staff.designation}
-                                {staff.subject ? ` • ${staff.subject}` : ''}
+                                {staff.designation}{staff.subject ? ` • ${staff.subject}` : ''}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4">
-                              <DeptBadge dept={staff.department} />
-                            </td>
+                            <td className="py-3.5 px-4"><DeptBadge dept={staff.department} /></td>
                             <td className="py-3.5 px-4">
                               <div className="flex flex-wrap justify-end gap-1.5">
                                 {ATTENDANCE_STATUSES.map((st) => {
                                   const active = current === st;
                                   let activeClass = 'bg-[#0F2547] text-white border-[#0F2547]';
-                                  if (st === 'Present')
-                                    activeClass = 'bg-emerald-600 text-white border-emerald-600';
-                                  if (st === 'On Leave')
-                                    activeClass = 'bg-amber-500 text-white border-amber-500';
-                                  if (st === 'Absent')
-                                    activeClass = 'bg-rose-600 text-white border-rose-600';
-                                  if (st === 'Half Day')
-                                    activeClass = 'bg-sky-600 text-white border-sky-600';
-
+                                  if (st === 'Present') activeClass = 'bg-emerald-600 text-white border-emerald-600';
+                                  if (st === 'On Leave') activeClass = 'bg-amber-500 text-white border-amber-500';
+                                  if (st === 'Absent') activeClass = 'bg-rose-600 text-white border-rose-600';
+                                  if (st === 'Half Day') activeClass = 'bg-sky-600 text-white border-sky-600';
                                   return (
                                     <button
                                       key={st}
@@ -787,13 +661,6 @@ export default function App() {
                           </tr>
                         );
                       })}
-                      {filteredStaff.length === 0 && (
-                        <tr>
-                          <td colSpan={3} className="py-10 text-center text-sm text-slate-500">
-                            No staff members match your current filter.
-                          </td>
-                        </tr>
-                      )}
                     </tbody>
                   </table>
                 </div>
@@ -802,17 +669,13 @@ export default function App() {
 
             {operatorTab === 'leave' && (
               <div className="max-w-2xl bg-white rounded-xl border border-slate-200 shadow-sm p-6">
-                <h2 className="text-lg font-bold text-[#0F2547] mb-1">
-                  Submit Staff Leave Entry
-                </h2>
+                <h2 className="text-lg font-bold text-[#0F2547] mb-1">Submit Staff Leave Entry</h2>
                 <p className="text-xs text-slate-500 mb-5">
-                  Entries submitted here are immediately sent to Dr. Rakesh Kumar (Principal) for approval.
+                  Entries submitted here are immediately sent live to Dr. Rakesh Kumar (Principal) for approval.
                 </p>
                 <form onSubmit={handleSubmitLeave} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Select Staff Member *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Select Staff Member *</label>
                     <select
                       required
                       value={leaveForm.staffId}
@@ -827,71 +690,52 @@ export default function App() {
                       ))}
                     </select>
                   </div>
-
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Leave Type *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Leave Type *</label>
                       <select
                         value={leaveForm.leaveType}
-                        onChange={(e) =>
-                          setLeaveForm({ ...leaveForm, leaveType: e.target.value })
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                        onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       >
                         {LEAVE_TYPES.map((lt) => (
-                          <option key={lt} value={lt}>
-                            {lt}
-                          </option>
+                          <option key={lt} value={lt}>{lt}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Start Date *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
                       <input
                         type="date"
                         required
                         value={leaveForm.startDate}
-                        onChange={(e) =>
-                          setLeaveForm({ ...leaveForm, startDate: e.target.value })
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                        onChange={(e) => setLeaveForm({ ...leaveForm, startDate: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        End Date *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
                       <input
                         type="date"
                         required
                         min={leaveForm.startDate}
                         value={leaveForm.endDate}
-                        onChange={(e) =>
-                          setLeaveForm({ ...leaveForm, endDate: e.target.value })
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                        onChange={(e) => setLeaveForm({ ...leaveForm, endDate: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
                   </div>
-
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Reason / Application Summary *
-                    </label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Reason / Application Summary *</label>
                     <textarea
                       required
                       rows={3}
                       placeholder="Enter reason for leave..."
                       value={leaveForm.reason}
                       onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                     />
                   </div>
-
                   <button
                     type="submit"
                     disabled={submittingLeave}
@@ -907,9 +751,7 @@ export default function App() {
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/60">
                   <h2 className="text-base font-bold text-[#0F2547]">Leave Status Tracker</h2>
-                  <p className="text-xs text-slate-500">
-                    Real-time view of all submitted leave entries and Principal remarks.
-                  </p>
+                  <p className="text-xs text-slate-500">Live view of all submitted leave entries and Principal remarks.</p>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -926,36 +768,23 @@ export default function App() {
                       {leaveRequests.map((l) => (
                         <tr key={l.id} className="hover:bg-slate-50/70">
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-sm text-[#0F2547]">
-                              {l.staffName}
-                            </div>
+                            <div className="font-semibold text-sm text-[#0F2547]">{l.staffName}</div>
                             <div className="text-xs text-slate-500">{l.department}</div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="text-xs font-semibold text-slate-800">
-                              {l.leaveType}
-                            </div>
+                            <div className="text-xs font-semibold text-slate-800">{l.leaveType}</div>
                             <div className="text-xs text-slate-500">
-                              {l.startDate}
-                              {l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                              {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">
-                            {l.reason}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <StatusBadge status={l.status} />
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600 italic">
-                            {l.remarks || 'Awaiting review'}
-                          </td>
+                          <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">{l.reason}</td>
+                          <td className="py-3.5 px-4"><StatusBadge status={l.status} /></td>
+                          <td className="py-3.5 px-4 text-xs text-slate-600 italic">{l.remarks || 'Awaiting review'}</td>
                         </tr>
                       ))}
                       {leaveRequests.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-10 text-center text-sm text-slate-500">
-                            No leave entries submitted yet.
-                          </td>
+                          <td colSpan={5} className="py-10 text-center text-sm text-slate-500">No leave entries submitted yet.</td>
                         </tr>
                       )}
                     </tbody>
@@ -967,69 +796,49 @@ export default function App() {
             {operatorTab === 'directory' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
-                  <h2 className="text-base font-bold text-[#0F2547] mb-1">
-                    Add New Staff Member
-                  </h2>
-                  <p className="text-xs text-slate-500 mb-4">
-                    Add teaching or non-teaching staff to the college directory.
-                  </p>
+                  <h2 className="text-base font-bold text-[#0F2547] mb-1">Add New Staff Member</h2>
+                  <p className="text-xs text-slate-500 mb-4">Add teaching or non-teaching staff to the live college directory.</p>
                   <form onSubmit={handleAddStaff} className="space-y-3.5">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Full Name *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. Dr. Amit Kumar"
                         value={staffForm.name}
                         onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Designation *
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Designation *</label>
                       <input
                         type="text"
                         required
                         placeholder="e.g. Assistant Professor"
                         value={staffForm.designation}
-                        onChange={(e) =>
-                          setStaffForm({ ...staffForm, designation: e.target.value })
-                        }
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                        onChange={(e) => setStaffForm({ ...staffForm, designation: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Department
-                        </label>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
                         <select
                           value={staffForm.department}
-                          onChange={(e) =>
-                            setStaffForm({ ...staffForm, department: e.target.value })
-                          }
+                          onChange={(e) => setStaffForm({ ...staffForm, department: e.target.value })}
                           className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                         >
                           {DEPARTMENTS.filter((d) => d !== 'All').map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
+                            <option key={d} value={d}>{d}</option>
                           ))}
                         </select>
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Staff Type
-                        </label>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Staff Type</label>
                         <select
                           value={staffForm.staffType}
-                          onChange={(e) =>
-                            setStaffForm({ ...staffForm, staffType: e.target.value })
-                          }
+                          onChange={(e) => setStaffForm({ ...staffForm, staffType: e.target.value })}
                           className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                         >
                           <option value="Permanent">Permanent</option>
@@ -1039,16 +848,12 @@ export default function App() {
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Subject / Section
-                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Subject / Section</label>
                       <input
                         type="text"
                         placeholder="e.g. Mathematics / Accounts"
                         value={staffForm.subject}
-                        onChange={(e) =>
-                          setStaffForm({ ...staffForm, subject: e.target.value })
-                        }
+                        onChange={(e) => setStaffForm({ ...staffForm, subject: e.target.value })}
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
@@ -1064,10 +869,8 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-[#0F2547]">
-                      Staff Directory ({staffList.length})
-                    </h3>
+                  <div className="p-4 border-b border-slate-200 bg-slate-50/60">
+                    <h3 className="text-sm font-bold text-[#0F2547]">Staff Directory ({staffList.length})</h3>
                   </div>
                   <div className="overflow-x-auto max-h-[460px]">
                     <table className="w-full text-left border-collapse">
@@ -1082,18 +885,10 @@ export default function App() {
                       <tbody className="divide-y divide-slate-100 text-sm">
                         {staffList.map((s) => (
                           <tr key={s.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-4 font-semibold text-[#0F2547]">
-                              {s.name}
-                            </td>
-                            <td className="py-2.5 px-4 text-slate-600 text-xs">
-                              {s.designation}
-                            </td>
-                            <td className="py-2.5 px-4">
-                              <DeptBadge dept={s.department} />
-                            </td>
-                            <td className="py-2.5 px-4 text-xs text-slate-500">
-                              {s.staffType || 'Permanent'}
-                            </td>
+                            <td className="py-2.5 px-4 font-semibold text-[#0F2547]">{s.name}</td>
+                            <td className="py-2.5 px-4 text-slate-600 text-xs">{s.designation}</td>
+                            <td className="py-2.5 px-4"><DeptBadge dept={s.department} /></td>
+                            <td className="py-2.5 px-4 text-xs text-slate-500">{s.staffType || 'Permanent'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1105,57 +900,40 @@ export default function App() {
           </div>
         )}
 
-        {/* 2. PRINCIPAL DASHBOARD */}
-        {role === 'principal' && (
+        {!loading && role === 'principal' && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-slate-500 mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    Total Staff
-                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">Total Staff</span>
                   <Users className="w-4 h-4 text-[#0F2547]" />
                 </div>
                 <div className="text-2xl font-bold text-[#0F2547]">{kpiStats.total}</div>
               </div>
-
               <div className="bg-white rounded-xl border border-emerald-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-emerald-700 mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    Present Today
-                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">Present Today</span>
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 </div>
                 <div className="text-2xl font-bold text-emerald-700">{kpiStats.present}</div>
               </div>
-
               <div className="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-amber-800 mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    On Leave
-                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">On Leave</span>
                   <Clock className="w-4 h-4 text-amber-600" />
                 </div>
                 <div className="text-2xl font-bold text-amber-700">{kpiStats.onLeave}</div>
               </div>
-
               <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-rose-700 mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    Absent / Half
-                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">Absent / Half</span>
                   <XCircle className="w-4 h-4 text-rose-600" />
                 </div>
-                <div className="text-2xl font-bold text-rose-700">
-                  {kpiStats.absent + kpiStats.halfDay}
-                </div>
+                <div className="text-2xl font-bold text-rose-700">{kpiStats.absent + kpiStats.halfDay}</div>
               </div>
-
               <div className="col-span-2 lg:col-span-1 bg-[#0F2547] text-white rounded-xl border border-[#C59B27] p-4 shadow-sm">
                 <div className="flex items-center justify-between text-[#E8D5A3] mb-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    Pending Leaves
-                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide">Pending Leaves</span>
                   <AlertCircle className="w-4 h-4 text-[#C59B27]" />
                 </div>
                 <div className="text-2xl font-bold text-white">{kpiStats.pendingLeaves}</div>
@@ -1163,77 +941,49 @@ export default function App() {
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden print:hidden">
-              <div className="p-4 sm:p-5 border-b border-slate-200 bg-amber-50/60 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-[#0F2547]">
-                    Pending Leave Approvals Queue ({pendingQueue.length})
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Review staff leave requests and approve or disapprove with optional remarks.
-                  </p>
-                </div>
+              <div className="p-4 sm:p-5 border-b border-slate-200 bg-amber-50/60">
+                <h2 className="text-base font-bold text-[#0F2547]">
+                  Pending Leave Approvals Queue ({pendingQueue.length})
+                </h2>
+                <p className="text-xs text-slate-600">Review staff leave requests and approve or disapprove with optional remarks.</p>
               </div>
-
               {pendingQueue.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">
-                  All leave requests have been reviewed. No pending approvals!
-                </div>
+                <div className="p-8 text-center text-sm text-slate-500">All leave requests have been reviewed.</div>
               ) : (
                 <div className="divide-y divide-slate-200">
                   {pendingQueue.map((leave) => (
-                    <div
-                      key={leave.id}
-                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 hover:bg-slate-50/50"
-                    >
+                    <div key={leave.id} className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                       <div className="space-y-1.5 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[#0F2547] text-sm">
-                            {leave.staffName}
-                          </span>
+                          <span className="font-bold text-[#0F2547] text-sm">{leave.staffName}</span>
                           <DeptBadge dept={leave.department} />
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                            {leave.leaveType}
-                          </span>
+                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{leave.leaveType}</span>
                         </div>
                         <p className="text-xs text-slate-500">
-                          {leave.designation} •{' '}
-                          <span className="font-semibold text-slate-700">
-                            {leave.startDate}
-                            {leave.endDate !== leave.startDate ? ` to ${leave.endDate}` : ''}
-                          </span>
+                          {leave.designation} • <span className="font-semibold text-slate-700">{leave.startDate}{leave.endDate !== leave.startDate ? ` to ${leave.endDate}` : ''}</span>
                         </p>
-                        <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                          {leave.reason}
-                        </p>
+                        <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">{leave.reason}</p>
                       </div>
-
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:w-[400px] shrink-0">
                         <input
                           type="text"
                           placeholder="Optional remarks..."
                           value={remarksMap[leave.id] || ''}
-                          onChange={(e) =>
-                            setRemarksMap((prev) => ({
-                              ...prev,
-                              [leave.id]: e.target.value,
-                            }))
-                          }
-                          className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                          onChange={(e) => setRemarksMap((prev) => ({ ...prev, [leave.id]: e.target.value }))}
+                          className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
                         />
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleLeaveDecision(leave, 'Approved')}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                           >
-                            <Check className="w-4 h-4" />
-                            Approve
+                            <Check className="w-4 h-4" /> Approve
                           </button>
                           <button
                             onClick={() => handleLeaveDecision(leave, 'Disapproved')}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
                           >
-                            <X className="w-4 h-4" />
-                            Disapprove
+                            <X className="w-4 h-4" /> Disapprove
                           </button>
                         </div>
                       </div>
@@ -1246,14 +996,9 @@ export default function App() {
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-slate-50/60">
                 <div>
-                  <h2 className="text-base font-bold text-[#0F2547]">
-                    Daily Attendance Overview
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Showing staff status for {selectedDate}
-                  </p>
+                  <h2 className="text-base font-bold text-[#0F2547]">Daily Attendance Overview</h2>
+                  <p className="text-xs text-slate-500">Showing staff status for {selectedDate}</p>
                 </div>
-
                 <div className="flex flex-wrap items-center gap-2 print:hidden">
                   <div className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1271,9 +1016,7 @@ export default function App() {
                     className="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
                   >
                     {DEPARTMENTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d === 'All' ? 'All Departments' : d}
-                      </option>
+                      <option key={d} value={d}>{d === 'All' ? 'All Departments' : d}</option>
                     ))}
                   </select>
                   <select
@@ -1283,28 +1026,23 @@ export default function App() {
                   >
                     <option value="All">All Statuses</option>
                     {ATTENDANCE_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
+                      <option key={st} value={st}>{st}</option>
                     ))}
                   </select>
                   <button
                     onClick={handleExportCSV}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    Export CSV
+                    <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
                   <button
                     onClick={handlePrint}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F2547] text-white cursor-pointer"
                   >
-                    <Printer className="w-3.5 h-3.5 text-[#C59B27]" />
-                    Print Sheet
+                    <Printer className="w-3.5 h-3.5 text-[#C59B27]" /> Print Sheet
                   </button>
                 </div>
               </div>
-
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -1320,26 +1058,13 @@ export default function App() {
                       const st = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
                       return (
                         <tr key={s.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-semibold text-sm text-[#0F2547]">
-                            {s.name}
-                          </td>
+                          <td className="py-3 px-4 font-semibold text-sm text-[#0F2547]">{s.name}</td>
                           <td className="py-3 px-4 text-xs text-slate-600">{s.designation}</td>
-                          <td className="py-3 px-4">
-                            <DeptBadge dept={s.department} />
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <StatusBadge status={st} />
-                          </td>
+                          <td className="py-3 px-4"><DeptBadge dept={s.department} /></td>
+                          <td className="py-3 px-4 text-right"><StatusBadge status={st} /></td>
                         </tr>
                       );
                     })}
-                    {principalFilteredStaff.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="py-10 text-center text-sm text-slate-500">
-                          No records match the selected filters.
-                        </td>
-                      </tr>
-                    )}
                   </tbody>
                 </table>
               </div>
@@ -1348,7 +1073,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
       <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-slate-500 print:hidden">
         <div className="flex items-center justify-center gap-1.5">
           <Building2 className="w-3.5 h-3.5 text-[#C59B27]" />
