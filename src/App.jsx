@@ -80,16 +80,16 @@ const getTodayString = () => {
 const generateRandomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 
 const SEED_STAFF = [
-  { id: 'staff-1', mobile: '9876543210', pin: '4821', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce' },
-  { id: 'staff-2', mobile: '9876543211', pin: '7392', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics' },
-  { id: 'staff-3', mobile: '9876543212', pin: '6154', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature' },
-  { id: 'staff-4', mobile: '9876543213', pin: '2948', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science' },
-  { id: 'staff-5', mobile: '9876543214', pin: '8537', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration' },
-  { id: 'staff-6', mobile: '9876543215', pin: '3719', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts' },
-  { id: 'staff-7', mobile: '9876543216', pin: '5284', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab' },
-  { id: 'staff-8', mobile: '9876543217', pin: '9163', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab' },
-  { id: 'staff-9', mobile: '9876543218', pin: '1472', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library' },
-  { id: 'staff-10', mobile: '9876543219', pin: '6825', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office' },
+  { id: 'staff-1', mobile: '9876543210', pin: '4821', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce', casualQuota: 12 },
+  { id: 'staff-2', mobile: '9876543211', pin: '7392', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics', casualQuota: 12 },
+  { id: 'staff-3', mobile: '9876543212', pin: '6154', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature', casualQuota: 12 },
+  { id: 'staff-4', mobile: '9876543213', pin: '2948', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science', casualQuota: 12 },
+  { id: 'staff-5', mobile: '9876543214', pin: '8537', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration', casualQuota: 12 },
+  { id: 'staff-6', mobile: '9876543215', pin: '3719', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts', casualQuota: 12 },
+  { id: 'staff-7', mobile: '9876543216', pin: '5284', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab', casualQuota: 12 },
+  { id: 'staff-8', mobile: '9876543217', pin: '9163', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab', casualQuota: 12 },
+  { id: 'staff-9', mobile: '9876543218', pin: '1472', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library', casualQuota: 12 },
+  { id: 'staff-10', mobile: '9876543219', pin: '6825', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office', casualQuota: 12 },
 ];
 
 // --- Helper Badge Components ---
@@ -186,19 +186,32 @@ export default function App() {
     department: 'Teaching',
     staffType: 'Permanent',
     subject: '',
+    casualQuota: '12',
   });
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
-  // Staff Detail Popup Card (for Data Feeder screenshot)
+  // Staff Detail Popup Card (for Data Feeder screenshot & CL Quota edit)
   const [selectedStaffCard, setSelectedStaffCard] = useState(null);
+  const [editCasualQuota, setEditCasualQuota] = useState('12');
+  const [savingQuota, setSavingQuota] = useState(false);
 
-  const getStaffLeaveBalance = (staffId) => {
+  const getStaffLeaveBalance = (staffObj) => {
+    const staffId = typeof staffObj === 'object' ? staffObj?.id : staffObj;
+    const customCL =
+      typeof staffObj === 'object' && staffObj?.casualQuota !== undefined
+        ? Number(staffObj.casualQuota)
+        : staffList.find((s) => s.id === staffId)?.casualQuota;
+
     const balance = {};
     Object.keys(DEFAULT_LEAVE_QUOTA).forEach((type) => {
+      const total =
+        type === 'Casual Leave' && customCL !== undefined && !Number.isNaN(customCL)
+          ? Number(customCL)
+          : DEFAULT_LEAVE_QUOTA[type];
       balance[type] = {
-        total: DEFAULT_LEAVE_QUOTA[type],
+        total,
         used: 0,
-        remaining: DEFAULT_LEAVE_QUOTA[type],
+        remaining: total,
       };
     });
 
@@ -219,6 +232,26 @@ export default function App() {
       }
     });
     return balance;
+  };
+
+  const handleUpdateCasualQuota = async () => {
+    if (!selectedStaffCard) return;
+    const num = Math.max(0, Number(editCasualQuota));
+    if (Number.isNaN(num)) {
+      showToast('Please enter a valid number for Casual Leave quota.', 'error');
+      return;
+    }
+    setSavingQuota(true);
+    try {
+      await updateDoc(doc(db, 'staff', selectedStaffCard.id), {
+        casualQuota: num,
+      });
+      setSelectedStaffCard((prev) => ({ ...prev, casualQuota: num }));
+      showToast(`Casual Leave quota updated to ${num} for ${selectedStaffCard.name}!`, 'success');
+    } catch (err) {
+      showToast('Error updating Casual Leave quota.', 'error');
+    }
+    setSavingQuota(false);
   };
 
   const [toast, setToast] = useState(null);
@@ -323,33 +356,8 @@ export default function App() {
 
   // Employee Leave Balance & History
   const myLeaveBalance = useMemo(() => {
-    const balance = {};
-    Object.keys(DEFAULT_LEAVE_QUOTA).forEach((type) => {
-      balance[type] = {
-        total: DEFAULT_LEAVE_QUOTA[type],
-        used: 0,
-        remaining: DEFAULT_LEAVE_QUOTA[type],
-      };
-    });
-
-    if (!loggedInEmployee) return balance;
-
-    leaveRequests.forEach((l) => {
-      if (l.staffId === loggedInEmployee.id && l.status === 'Approved') {
-        const start = new Date(l.startDate + 'T00:00:00');
-        const end = new Date(l.endDate + 'T00:00:00');
-        const diffDays = Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
-        if (balance[l.leaveType]) {
-          balance[l.leaveType].used += diffDays;
-          balance[l.leaveType].remaining = Math.max(
-            0,
-            balance[l.leaveType].total - balance[l.leaveType].used
-          );
-        }
-      }
-    });
-    return balance;
-  }, [leaveRequests, loggedInEmployee]);
+    return getStaffLeaveBalance(loggedInEmployee);
+  }, [leaveRequests, loggedInEmployee, staffList]);
 
   const myLeaveHistory = useMemo(() => {
     if (!loggedInEmployee) return [];
@@ -545,6 +553,7 @@ export default function App() {
         department: staffForm.department,
         staffType: staffForm.staffType,
         subject: staffForm.subject.trim() || staffForm.department,
+        casualQuota: Number(staffForm.casualQuota) || 12,
         createdAt: new Date().toISOString(),
       });
       setStaffForm({
@@ -555,6 +564,7 @@ export default function App() {
         department: 'Teaching',
         staffType: 'Permanent',
         subject: '',
+        casualQuota: '12',
       });
       showToast(`Staff added! Mobile: ${cleanMobile} | PIN: ${cleanPin}`, 'success');
     } catch (err) {
@@ -1118,6 +1128,17 @@ export default function App() {
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Casual Leave Quota (Days/Year)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="365"
+                        value={staffForm.casualQuota}
+                        onChange={(e) => setStaffForm({ ...staffForm, casualQuota: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 font-semibold"
+                      />
+                    </div>
                     <button
                       type="submit"
                       disabled={submittingStaff}
@@ -1155,7 +1176,10 @@ export default function App() {
                             <td className="py-2.5 px-4">
                               <button
                                 type="button"
-                                onClick={() => setSelectedStaffCard(s)}
+                                onClick={() => {
+                                  setSelectedStaffCard(s);
+                                  setEditCasualQuota(String(s.casualQuota ?? DEFAULT_LEAVE_QUOTA['Casual Leave']));
+                                }}
                                 className="text-left group cursor-pointer"
                                 title="Click to view login details & leave balance"
                               >
@@ -1654,12 +1678,38 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Edit Casual Leave Quota (Feeder Control) */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[#0F2547]">Set Casual Leave Quota</p>
+                  <p className="text-[10px] text-slate-500">Is employee ka saalana CL quota badlein</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={editCasualQuota}
+                    onChange={(e) => setEditCasualQuota(e.target.value)}
+                    className="w-16 px-2 py-1.5 text-center text-sm font-bold border border-slate-300 rounded-lg bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleUpdateCasualQuota}
+                    disabled={savingQuota}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer disabled:opacity-60"
+                  >
+                    {savingQuota ? '...' : 'Save'}
+                  </button>
+                </div>
+              </div>
+
               <div>
                 <p className="text-xs font-bold text-[#0F2547] mb-2">
                   Current Leave Balance
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(getStaffLeaveBalance(selectedStaffCard.id)).map(
+                  {Object.entries(getStaffLeaveBalance(selectedStaffCard)).map(
                     ([type, info]) => (
                       <div
                         key={type}
