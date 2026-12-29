@@ -1061,7 +1061,7 @@ export default function App() {
             </div>
           )}
         </main>
-// --- FOOTER AREA ---
+
         <footer className="py-5 text-center text-xs text-slate-500 border-t border-slate-200 bg-white">
           <div className="flex flex-col items-center justify-center gap-1">
             <div className="flex items-center justify-center gap-1.5">
@@ -1073,6 +1073,9 @@ export default function App() {
             </p>
           </div>
         </footer>
+      </div>
+    );
+  }
 
   // --- AUTHENTICATED DASHBOARD ---
   return (
