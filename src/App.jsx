@@ -189,6 +189,38 @@ export default function App() {
   });
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
+  // Staff Detail Popup Card (for Data Feeder screenshot)
+  const [selectedStaffCard, setSelectedStaffCard] = useState(null);
+
+  const getStaffLeaveBalance = (staffId) => {
+    const balance = {};
+    Object.keys(DEFAULT_LEAVE_QUOTA).forEach((type) => {
+      balance[type] = {
+        total: DEFAULT_LEAVE_QUOTA[type],
+        used: 0,
+        remaining: DEFAULT_LEAVE_QUOTA[type],
+      };
+    });
+
+    if (!staffId) return balance;
+
+    leaveRequests.forEach((l) => {
+      if (l.staffId === staffId && l.status === 'Approved') {
+        const start = new Date(l.startDate + 'T00:00:00');
+        const end = new Date(l.endDate + 'T00:00:00');
+        const diffDays = Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+        if (balance[l.leaveType]) {
+          balance[l.leaveType].used += diffDays;
+          balance[l.leaveType].remaining = Math.max(
+            0,
+            balance[l.leaveType].total - balance[l.leaveType].used
+          );
+        }
+      }
+    });
+    return balance;
+  };
+
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -1121,8 +1153,19 @@ export default function App() {
                               </span>
                             </td>
                             <td className="py-2.5 px-4">
-                              <div className="font-semibold text-[#0F2547]">{s.name}</div>
-                              <div className="text-[11px] text-slate-500">{s.designation}</div>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedStaffCard(s)}
+                                className="text-left group cursor-pointer"
+                                title="Click to view login details & leave balance"
+                              >
+                                <div className="font-semibold text-[#0F2547] group-hover:underline">
+                                  {s.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {s.designation}
+                                </div>
+                              </button>
                             </td>
                             <td className="py-2.5 px-4"><DeptBadge dept={s.department} /></td>
                           </tr>
@@ -1565,6 +1608,88 @@ export default function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Staff Login & Leave Balance Card Modal (Screenshot Ready) */}
+      {selectedStaffCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+          <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden">
+            <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27]">
+              <div>
+                <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
+                  Hindu College, Amritsar
+                </p>
+                <h3 className="text-base font-bold">{selectedStaffCard.name}</h3>
+                <p className="text-xs text-slate-200">
+                  {selectedStaffCard.designation} • {selectedStaffCard.department}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedStaffCard(null)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-amber-50/70 border border-[#C59B27]/50 rounded-xl p-3.5">
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                    Login Mobile / ID
+                  </p>
+                  <p className="text-sm font-bold text-[#0F2547] break-all mt-0.5">
+                    {selectedStaffCard.mobile || selectedStaffCard.id}
+                  </p>
+                </div>
+                <div className="border-l border-[#C59B27]/40 pl-3">
+                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                    4-Digit PIN
+                  </p>
+                  <p className="text-xl font-bold text-amber-800 tracking-[0.2em] mt-0.5">
+                    {selectedStaffCard.pin || '1234'}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-bold text-[#0F2547] mb-2">
+                  Current Leave Balance
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(getStaffLeaveBalance(selectedStaffCard.id)).map(
+                    ([type, info]) => (
+                      <div
+                        key={type}
+                        className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="text-[11px] font-semibold text-slate-600">
+                            {type}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            Used: {info.used} / {info.total}
+                          </p>
+                        </div>
+                        <span className="text-base font-bold text-[#0F2547]">
+                          {info.remaining}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedStaffCard(null)}
+                className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+              >
+                Close Card
+              </button>
+            </div>
           </div>
         </div>
       )}
