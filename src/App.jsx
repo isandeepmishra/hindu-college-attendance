@@ -8,6 +8,7 @@ import {
   setDoc,
   addDoc,
   updateDoc,
+  deleteDoc,
 } from 'firebase/firestore';
 import {
   Calendar,
@@ -32,6 +33,9 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  Trash2,
+  RotateCcw,
+  ArrowLeft,
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -48,7 +52,8 @@ const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
 // --- Security & Quota Settings ---
-const PRINCIPAL_PIN = '1234'; // <-- Yahan Principal View ka 4-digit PIN badal sakte hain
+const PRINCIPAL_PIN = '1234'; // <-- Principal View ka 4-digit PIN
+const OPERATOR_PIN = '5678';  // <-- Operator / Data Feeder ka 4-digit PIN (Login & Delete ke liye)
 
 const DEFAULT_LEAVE_QUOTA = {
   'Casual Leave': 12,
@@ -131,8 +136,11 @@ const DeptBadge = ({ dept }) => {
 };
 
 export default function App() {
-  const [role, setRole] = useState('operator');
+  // 'welcome' | 'operator' | 'employee' | 'principal'
+  const [role, setRole] = useState('welcome');
+  const [welcomeLoginView, setWelcomeLoginView] = useState(null); // null | 'operator' | 'employee' | 'principal'
   const [operatorTab, setOperatorTab] = useState('attendance');
+  const [directoryView, setDirectoryView] = useState('active'); // 'active' | 'trash'
   const [selectedDate, setSelectedDate] = useState(getTodayString());
 
   // Live Firestore State
@@ -141,10 +149,11 @@ export default function App() {
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Principal PIN Lock State
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState('');
+  // Welcome / Portal Login Form State
+  const [opPinInput, setOpPinInput] = useState('');
+  const [opLoginError, setOpLoginError] = useState('');
+  const [prinPinInput, setPrinPinInput] = useState('');
+  const [prinLoginError, setPrinLoginError] = useState('');
 
   // Employee Login State (Mobile Number + 4-digit PIN)
   const [empMobileInput, setEmpMobileInput] = useState('');
@@ -192,6 +201,64 @@ export default function App() {
   const [selectedStaffCard, setSelectedStaffCard] = useState(null);
   const [editCasualQuota, setEditCasualQuota] = useState('12');
   const [savingQuota, setSavingQuota] = useState(false);
+
+  // Delete Staff Modal (Warning -> Operator PIN -> Trash / Permanent Delete)
+  const [deleteTarget, setDeleteTarget] = useState(null); // { staff, mode: 'trash' | 'permanent' }
+  const [deleteStep, setDeleteStep] = useState('warning'); // 'warning' | 'pin'
+  const [deletePinInput, setDeletePinInput] = useState('');
+  const [deletePinError, setDeletePinError] = useState('');
+  const [deletingStaff, setDeletingStaff] = useState(false);
+
+  const [toast, setToast] = useState(null);
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 3500);
+  };
+
+  // Real-time Listeners (Firestore)
+  useEffect(() => {
+    const unsubStaff = onSnapshot(collection(db, 'staff'), async (snapshot) => {
+      if (snapshot.empty) {
+        for (const s of SEED_STAFF) {
+          await setDoc(doc(db, 'staff', s.id), s);
+        }
+      } else {
+        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        setStaffList(list);
+      }
+      setLoading(false);
+    });
+
+    const unsubAttendance = onSnapshot(collection(db, 'attendance'), (snapshot) => {
+      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setAttendanceDocs(docs);
+    });
+
+    const unsubLeaves = onSnapshot(collection(db, 'leaves'), (snapshot) => {
+      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      setLeaveRequests(list);
+    });
+
+    return () => {
+      unsubStaff();
+      unsubAttendance();
+      unsubLeaves();
+    };
+  }, []);
+
+  // Split Active & Trashed Staff
+  const activeStaff = useMemo(
+    () => staffList.filter((s) => !s.isDeleted),
+    [staffList]
+  );
+  const trashedStaff = useMemo(
+    () => staffList.filter((s) => s.isDeleted),
+    [staffList]
+  );
 
   const getStaffLeaveBalance = (staffObj) => {
     const staffId = typeof staffObj === 'object' ? staffObj?.id : staffObj;
@@ -252,47 +319,6 @@ export default function App() {
     setSavingQuota(false);
   };
 
-  const [toast, setToast] = useState(null);
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3500);
-  };
-
-  // Real-time Listeners (Firestore)
-  useEffect(() => {
-    const unsubStaff = onSnapshot(collection(db, 'staff'), async (snapshot) => {
-      if (snapshot.empty) {
-        for (const s of SEED_STAFF) {
-          await setDoc(doc(db, 'staff', s.id), s);
-        }
-      } else {
-        const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-        setStaffList(list);
-      }
-      setLoading(false);
-    });
-
-    const unsubAttendance = onSnapshot(collection(db, 'attendance'), (snapshot) => {
-      const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setAttendanceDocs(docs);
-    });
-
-    const unsubLeaves = onSnapshot(collection(db, 'leaves'), (snapshot) => {
-      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-      setLeaveRequests(list);
-    });
-
-    return () => {
-      unsubStaff();
-      unsubAttendance();
-      unsubLeaves();
-    };
-  }, []);
-
   const savedDayRecords = useMemo(() => {
     const found = attendanceDocs.find((d) => d.id === selectedDate || d.date === selectedDate);
     return found?.records || {};
@@ -300,20 +326,20 @@ export default function App() {
 
   useEffect(() => {
     const nextDraft = {};
-    staffList.forEach((s) => {
+    activeStaff.forEach((s) => {
       nextDraft[s.id] = savedDayRecords[s.id] || 'Present';
     });
     setDraftAttendance(nextDraft);
-  }, [staffList, savedDayRecords, selectedDate]);
+  }, [activeStaff, savedDayRecords, selectedDate]);
 
   const kpiStats = useMemo(() => {
-    const total = staffList.length;
+    const total = activeStaff.length;
     let present = 0;
     let onLeave = 0;
     let absent = 0;
     let halfDay = 0;
 
-    staffList.forEach((s) => {
+    activeStaff.forEach((s) => {
       const st = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
       if (st === 'Present') present += 1;
       else if (st === 'On Leave') onLeave += 1;
@@ -323,10 +349,10 @@ export default function App() {
 
     const pendingLeaves = leaveRequests.filter((l) => l.status === 'Pending').length;
     return { total, present, onLeave, absent, halfDay, pendingLeaves };
-  }, [staffList, savedDayRecords, draftAttendance, leaveRequests]);
+  }, [activeStaff, savedDayRecords, draftAttendance, leaveRequests]);
 
   const filteredStaff = useMemo(() => {
-    return staffList.filter((s) => {
+    return activeStaff.filter((s) => {
       const matchesDept = deptFilter === 'All' || s.department === deptFilter;
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
@@ -337,7 +363,7 @@ export default function App() {
         (s.subject || '').toLowerCase().includes(q);
       return matchesDept && matchesQuery;
     });
-  }, [staffList, deptFilter, searchQuery]);
+  }, [activeStaff, deptFilter, searchQuery]);
 
   const principalFilteredStaff = useMemo(() => {
     return filteredStaff.filter((s) => {
@@ -362,33 +388,50 @@ export default function App() {
     return leaveRequests.filter((l) => l.staffId === loggedInEmployee.id);
   }, [leaveRequests, loggedInEmployee]);
 
-  // --- Principal PIN Handlers ---
-  const handleOpenPrincipal = () => {
-    if (role === 'principal') return;
-    setPinInput('');
-    setPinError('');
-    setShowPinModal(true);
+  // --- Portal Login / Logout Handlers ---
+  const handleLogoutToWelcome = () => {
+    setRole('welcome');
+    setWelcomeLoginView(null);
+    setLoggedInEmployee(null);
+    setOpPinInput('');
+    setOpLoginError('');
+    setPrinPinInput('');
+    setPrinLoginError('');
+    setEmpMobileInput('');
+    setEmpPinInput('');
+    setEmpLoginError('');
   };
 
-  const handleVerifyPin = (e) => {
+  const handleOperatorLogin = (e) => {
     e.preventDefault();
-    if (pinInput === PRINCIPAL_PIN) {
-      setShowPinModal(false);
-      setPinInput('');
-      setPinError('');
-      setRole('principal');
+    if (opPinInput.trim() === OPERATOR_PIN) {
+      setOpPinInput('');
+      setOpLoginError('');
+      setWelcomeLoginView(null);
+      setRole('operator');
     } else {
-      setPinError('Incorrect PIN. Please try again.');
+      setOpLoginError('Galat Operator PIN. Dobara koshish karein.');
     }
   };
 
-  // --- Employee Login (Mobile Number + 4-Digit PIN) ---
+  const handlePrincipalLogin = (e) => {
+    e.preventDefault();
+    if (prinPinInput.trim() === PRINCIPAL_PIN) {
+      setPrinPinInput('');
+      setPrinLoginError('');
+      setWelcomeLoginView(null);
+      setRole('principal');
+    } else {
+      setPrinLoginError('Galat Principal PIN. Dobara koshish karein.');
+    }
+  };
+
   const handleEmployeeLogin = (e) => {
     e.preventDefault();
     const enteredMobile = empMobileInput.trim();
     const enteredPin = empPinInput.trim();
 
-    const found = staffList.find((s) => {
+    const found = activeStaff.find((s) => {
       const staffKey = String(s.mobile || s.empId || s.id).trim();
       return staffKey.toLowerCase() === enteredMobile.toLowerCase();
     });
@@ -408,15 +451,64 @@ export default function App() {
     setEmpLoginError('');
     setEmpMobileInput('');
     setEmpPinInput('');
+    setWelcomeLoginView(null);
+    setRole('employee');
   };
 
-  const handleEmployeeLogout = () => {
-    setLoggedInEmployee(null);
-    setEmpMobileInput('');
-    setEmpPinInput('');
-    setEmpLoginError('');
+  // --- Delete / Trash / Restore Staff Handlers ---
+  const openDeleteModal = (staff, mode = 'trash') => {
+    setDeleteTarget({ staff, mode });
+    setDeleteStep('warning');
+    setDeletePinInput('');
+    setDeletePinError('');
   };
 
+  const closeDeleteModal = () => {
+    setDeleteTarget(null);
+    setDeleteStep('warning');
+    setDeletePinInput('');
+    setDeletePinError('');
+  };
+
+  const handleConfirmDeleteWithPin = async (e) => {
+    e.preventDefault();
+    if (deletePinInput.trim() !== OPERATOR_PIN) {
+      setDeletePinError('Galat Operator / Feeder PIN! Delete cancelled.');
+      return;
+    }
+    if (!deleteTarget) return;
+    setDeletingStaff(true);
+    try {
+      if (deleteTarget.mode === 'trash') {
+        await updateDoc(doc(db, 'staff', deleteTarget.staff.id), {
+          isDeleted: true,
+          deletedAt: new Date().toISOString(),
+        });
+        showToast(`${deleteTarget.staff.name} ko Trash mein bhej diya gaya hai.`, 'success');
+      } else {
+        await deleteDoc(doc(db, 'staff', deleteTarget.staff.id));
+        showToast(`${deleteTarget.staff.name} permanently delete ho gaye.`, 'error');
+      }
+      closeDeleteModal();
+    } catch (err) {
+      showToast('Error deleting staff record.', 'error');
+    }
+    setDeletingStaff(false);
+  };
+
+  const handleRestoreStaff = async (staff) => {
+    try {
+      await updateDoc(doc(db, 'staff', staff.id), {
+        isDeleted: false,
+        deletedAt: null,
+      });
+      showToast(`${staff.name} wapas Staff Directory mein restore ho gaye!`, 'success');
+    } catch (err) {
+      showToast('Error restoring staff record.', 'error');
+    }
+  };
+
+  // --- Existing App Handlers ---
   const handleEmpSubmitLeave = async (e) => {
     e.preventDefault();
     if (!loggedInEmployee || !empLeaveForm.reason.trim()) {
@@ -451,7 +543,6 @@ export default function App() {
     setSubmittingEmpLeave(false);
   };
 
-  // --- Existing Handlers (Save to Firestore) ---
   const handleMarkStatus = (staffId, status) => {
     setDraftAttendance((prev) => ({ ...prev, [staffId]: status }));
   };
@@ -490,7 +581,7 @@ export default function App() {
     }
     setSubmittingLeave(true);
     try {
-      const member = staffList.find((s) => s.id === leaveForm.staffId);
+      const member = activeStaff.find((s) => s.id === leaveForm.staffId);
       await addDoc(collection(db, 'leaves'), {
         staffId: leaveForm.staffId,
         staffName: member?.name || 'Unknown',
@@ -532,7 +623,7 @@ export default function App() {
       showToast('PIN must be exactly 4 digits.', 'error');
       return;
     }
-    const duplicate = staffList.find(
+    const duplicate = activeStaff.find(
       (s) => String(s.mobile || '').trim() === cleanMobile
     );
     if (duplicate) {
@@ -552,6 +643,7 @@ export default function App() {
         staffType: staffForm.staffType,
         subject: staffForm.subject.trim() || staffForm.department,
         casualQuota: Number(staffForm.casualQuota) || 12,
+        isDeleted: false,
         createdAt: new Date().toISOString(),
       });
       setStaffForm({
@@ -613,7 +705,7 @@ export default function App() {
 
   const handleExportCSV = () => {
     const headers = ['Date', 'Mobile No', 'Staff Name', 'Designation', 'Department', 'Staff Type', 'Status'];
-    const rows = staffList.map((s) => {
+    const rows = activeStaff.map((s) => {
       const status = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
       return [
         selectedDate,
@@ -640,6 +732,276 @@ export default function App() {
     window.print();
   };
 
+  // --- WELCOME / ENTRY PORTAL SCREEN ---
+  if (role === 'welcome') {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] flex flex-col justify-between font-sans">
+        {toast && (
+          <div
+            className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg shadow-xl border text-sm font-medium ${
+              toast.type === 'error'
+                ? 'bg-rose-900 text-white border-rose-700'
+                : 'bg-[#0F2547] text-white border-[#C59B27]'
+            }`}
+          >
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-[#C59B27] shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </div>
+        )}
+
+        <header className="bg-[#0F2547] text-white border-b-4 border-[#C59B27] py-6 px-4 text-center shadow-md">
+          <div className="max-w-4xl mx-auto flex flex-col items-center gap-3">
+            <div className="w-16 h-16 rounded-2xl bg-white/10 border border-[#C59B27]/70 flex items-center justify-center p-1.5">
+              <img
+                src="/logo.png"
+                alt="Hindu College Amritsar Logo"
+                className="w-full h-full object-contain rounded-lg"
+              />
+            </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                Welcome to Hindu College Amritsar Online Portal
+              </h1>
+              <p className="text-xs sm:text-sm text-[#E8D5A3] mt-1 font-medium">
+                Daily Staff Attendance & Leave Management System
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
+          {loading ? (
+            <div className="bg-white rounded-2xl border border-slate-200 px-8 py-6 text-sm text-slate-500 shadow-sm">
+              Loading portal data from Firebase...
+            </div>
+          ) : !welcomeLoginView ? (
+            <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-5">
+              {/* Operator Login Card */}
+              <button
+                onClick={() => {
+                  setWelcomeLoginView('operator');
+                  setOpPinInput('');
+                  setOpLoginError('');
+                }}
+                className="bg-white rounded-2xl border-2 border-slate-200 hover:border-[#0F2547] p-6 shadow-sm hover:shadow-md transition-all text-left flex flex-col items-start gap-4 cursor-pointer group"
+              >
+                <div className="p-3 rounded-xl bg-[#0F2547] text-[#C59B27] group-hover:scale-105 transition-transform">
+                  <UserCog className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F2547]">Operator Login</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Data Feeder console for daily attendance, leave entries & staff management.
+                  </p>
+                </div>
+                <span className="mt-auto text-xs font-bold text-[#0F2547] group-hover:underline">
+                  Enter Operator PIN →
+                </span>
+              </button>
+
+              {/* Staff Login Card */}
+              <button
+                onClick={() => {
+                  setWelcomeLoginView('employee');
+                  setEmpMobileInput('');
+                  setEmpPinInput('');
+                  setEmpLoginError('');
+                }}
+                className="bg-white rounded-2xl border-2 border-slate-200 hover:border-[#C59B27] p-6 shadow-sm hover:shadow-md transition-all text-left flex flex-col items-start gap-4 cursor-pointer group"
+              >
+                <div className="p-3 rounded-xl bg-amber-50 text-[#0F2547] border border-[#C59B27]/60 group-hover:scale-105 transition-transform">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F2547]">Staff Login</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Check remaining leave balance, apply for leave & view leave status.
+                  </p>
+                </div>
+                <span className="mt-auto text-xs font-bold text-[#0F2547] group-hover:underline">
+                  Login with Mobile & PIN →
+                </span>
+              </button>
+
+              {/* Principal Login Card */}
+              <button
+                onClick={() => {
+                  setWelcomeLoginView('principal');
+                  setPrinPinInput('');
+                  setPrinLoginError('');
+                }}
+                className="bg-white rounded-2xl border-2 border-slate-200 hover:border-[#0F2547] p-6 shadow-sm hover:shadow-md transition-all text-left flex flex-col items-start gap-4 cursor-pointer group"
+              >
+                <div className="p-3 rounded-xl bg-[#0F2547] text-white group-hover:scale-105 transition-transform">
+                  <ShieldCheck className="w-6 h-6 text-[#C59B27]" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F2547]">Principal Login</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    View live college attendance, approve/disapprove leaves & print reports.
+                  </p>
+                </div>
+                <span className="mt-auto text-xs font-bold text-[#0F2547] group-hover:underline">
+                  Enter Principal PIN →
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg p-6">
+              <button
+                onClick={() => setWelcomeLoginView(null)}
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0F2547] mb-5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Portal Home
+              </button>
+
+              {welcomeLoginView === 'operator' && (
+                <form onSubmit={handleOperatorLogin} className="space-y-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2.5 rounded-xl bg-[#0F2547] text-[#C59B27]">
+                      <UserCog className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-[#0F2547]">Operator Login</h2>
+                      <p className="text-xs text-slate-500">Enter 4-digit Feeder PIN</p>
+                    </div>
+                  </div>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoFocus
+                    required
+                    placeholder="••••"
+                    value={opPinInput}
+                    onChange={(e) => {
+                      setOpPinInput(e.target.value);
+                      setOpLoginError('');
+                    }}
+                    className="w-full px-4 py-2.5 text-center text-lg tracking-[0.5em] font-bold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                  />
+                  {opLoginError && (
+                    <p className="text-xs font-semibold text-rose-600 text-center">{opLoginError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer"
+                  >
+                    Open Data Feeder Console
+                  </button>
+                </form>
+              )}
+
+              {welcomeLoginView === 'employee' && (
+                <form onSubmit={handleEmployeeLogin} className="space-y-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2.5 rounded-xl bg-[#0F2547] text-[#C59B27]">
+                      <Users className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-[#0F2547]">Staff Login</h2>
+                      <p className="text-xs text-slate-500">Enter Mobile Number & 4-Digit PIN</p>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number / ID</label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      placeholder="e.g. 9876543210"
+                      value={empMobileInput}
+                      onChange={(e) => {
+                        setEmpMobileInput(e.target.value);
+                        setEmpLoginError('');
+                      }}
+                      className="w-full px-4 py-2.5 text-center text-base font-bold tracking-wider border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit Secret PIN</label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      required
+                      placeholder="••••"
+                      value={empPinInput}
+                      onChange={(e) => {
+                        setEmpPinInput(e.target.value.replace(/\D/g, ''));
+                        setEmpLoginError('');
+                      }}
+                      className="w-full px-4 py-2.5 text-center text-lg font-bold tracking-[0.5em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                    />
+                  </div>
+                  {empLoginError && (
+                    <p className="text-xs font-semibold text-rose-600 text-center">{empLoginError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer"
+                  >
+                    Login to My Leave Portal
+                  </button>
+                </form>
+              )}
+
+              {welcomeLoginView === 'principal' && (
+                <form onSubmit={handlePrincipalLogin} className="space-y-4">
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="p-2.5 rounded-xl bg-[#0F2547] text-[#C59B27]">
+                      <Lock className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-bold text-[#0F2547]">Principal Login</h2>
+                      <p className="text-xs text-slate-500">Enter 4-digit Principal PIN</p>
+                    </div>
+                  </div>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    autoFocus
+                    required
+                    placeholder="••••"
+                    value={prinPinInput}
+                    onChange={(e) => {
+                      setPrinPinInput(e.target.value);
+                      setPrinLoginError('');
+                    }}
+                    className="w-full px-4 py-2.5 text-center text-lg tracking-[0.5em] font-bold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                  />
+                  {prinLoginError && (
+                    <p className="text-xs font-semibold text-rose-600 text-center">{prinLoginError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer"
+                  >
+                    Open Principal Dashboard
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </main>
+
+        <footer className="py-5 text-center text-xs text-slate-500 border-t border-slate-200 bg-white">
+          <div className="flex items-center justify-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-[#C59B27]" />
+            <span>Hindu College, Amritsar • Official Online Attendance & Leave Portal</span>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // --- AUTHENTICATED DASHBOARD ---
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-slate-800 font-sans">
       {toast && (
@@ -681,46 +1043,13 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center bg-[#091830] p-1 rounded-xl border border-white/10 self-start md:self-auto print:hidden gap-1">
-              <button
-                onClick={() => setRole('operator')}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  role === 'operator'
-                    ? 'bg-[#C59B27] text-[#0F2547] shadow-sm'
-                    : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                <UserCog className="w-4 h-4" />
-                <span>Data Feeder</span>
-              </button>
-              <button
-                onClick={() => setRole('employee')}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  role === 'employee'
-                    ? 'bg-[#C59B27] text-[#0F2547] shadow-sm'
-                    : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                <Users className="w-4 h-4" />
-                <span>Employee</span>
-              </button>
-              <button
-                onClick={handleOpenPrincipal}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                  role === 'principal'
-                    ? 'bg-[#C59B27] text-[#0F2547] shadow-sm'
-                    : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Principal</span>
-                {kpiStats.pendingLeaves > 0 && (
-                  <span className="ml-0.5 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">
-                    {kpiStats.pendingLeaves}
-                  </span>
-                )}
-              </button>
-            </div>
+            <button
+              onClick={handleLogoutToWelcome}
+              className="flex items-center gap-2 self-start md:self-auto px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer print:hidden"
+            >
+              <LogOut className="w-4 h-4 text-[#C59B27]" />
+              <span>Logout / Switch Portal</span>
+            </button>
           </div>
         </div>
       </header>
@@ -764,14 +1093,8 @@ export default function App() {
           </div>
         </div>
 
-        {loading && (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-            Syncing live data from Firebase...
-          </div>
-        )}
-
         {/* --- OPERATOR / DATA FEEDER VIEW --- */}
-        {!loading && role === 'operator' && (
+        {role === 'operator' && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 print:hidden">
               {[
@@ -916,7 +1239,7 @@ export default function App() {
                       className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
                     >
                       <option value="">-- Choose Staff Member --</option>
-                      {staffList.map((s) => (
+                      {activeStaff.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} ({s.mobile || s.id} - {s.department})
                         </option>
@@ -1030,7 +1353,7 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
                   <h2 className="text-base font-bold text-[#0F2547] mb-1">Add New Staff Member</h2>
-                  <p className="text-xs text-slate-500 mb-4">Set Mobile Number and 4-digit random PIN for employee login.</p>
+                  <p className="text-xs text-slate-500 mb-4">Set Mobile Number, 4-digit PIN & Casual Leave quota.</p>
                   <form onSubmit={handleAddStaff} className="space-y-3.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -1149,52 +1472,146 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 bg-slate-50/60">
-                    <h3 className="text-sm font-bold text-[#0F2547]">Staff Directory ({staffList.length})</h3>
+                  <div className="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#0F2547]">
+                      {directoryView === 'active'
+                        ? `Staff Directory (${activeStaff.length})`
+                        : `Trash Bin (${trashedStaff.length})`}
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDirectoryView('active')}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                          directoryView === 'active'
+                            ? 'bg-[#0F2547] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        Active ({activeStaff.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDirectoryView('trash')}
+                        className={`flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                          directoryView === 'trash'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-white border border-slate-200 text-rose-600 hover:bg-rose-50'
+                        }`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Trash ({trashedStaff.length})
+                      </button>
+                    </div>
                   </div>
-                  <div className="overflow-x-auto max-h-[460px]">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="sticky top-0 bg-slate-50">
-                        <tr className="text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
-                          <th className="py-2.5 px-4 font-semibold">Mobile / ID</th>
-                          <th className="py-2.5 px-4 font-semibold">PIN</th>
-                          <th className="py-2.5 px-4 font-semibold">Name</th>
-                          <th className="py-2.5 px-4 font-semibold">Department</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
-                        {staffList.map((s) => (
-                          <tr key={s.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-4 font-bold text-xs text-slate-700">{s.mobile || s.id}</td>
-                            <td className="py-2.5 px-4">
-                              <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 tracking-wider">
-                                {s.pin || '1234'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-4">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedStaffCard(s);
-                                  setEditCasualQuota(String(s.casualQuota ?? DEFAULT_LEAVE_QUOTA['Casual Leave']));
-                                }}
-                                className="text-left group cursor-pointer"
-                                title="Click to view login details & leave balance"
-                              >
-                                <div className="font-semibold text-[#0F2547] group-hover:underline">
-                                  {s.name}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  {s.designation}
-                                </div>
-                              </button>
-                            </td>
-                            <td className="py-2.5 px-4"><DeptBadge dept={s.department} /></td>
+
+                  {directoryView === 'active' ? (
+                    <div className="overflow-x-auto max-h-[460px]">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="sticky top-0 bg-slate-50">
+                          <tr className="text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
+                            <th className="py-2.5 px-4 font-semibold">Mobile / ID</th>
+                            <th className="py-2.5 px-4 font-semibold">PIN</th>
+                            <th className="py-2.5 px-4 font-semibold">Name</th>
+                            <th className="py-2.5 px-4 font-semibold">Department</th>
+                            <th className="py-2.5 px-4 font-semibold text-right">Action</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {activeStaff.map((s) => (
+                            <tr key={s.id} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-4 font-bold text-xs text-slate-700">{s.mobile || s.id}</td>
+                              <td className="py-2.5 px-4">
+                                <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 tracking-wider">
+                                  {s.pin || '1234'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedStaffCard(s);
+                                    setEditCasualQuota(String(s.casualQuota ?? DEFAULT_LEAVE_QUOTA['Casual Leave']));
+                                  }}
+                                  className="text-left group cursor-pointer"
+                                  title="Click to view login details & leave balance"
+                                >
+                                  <div className="font-semibold text-[#0F2547] group-hover:underline">
+                                    {s.name}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {s.designation}
+                                  </div>
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-4"><DeptBadge dept={s.department} /></td>
+                              <td className="py-2.5 px-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => openDeleteModal(s, 'trash')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold cursor-pointer"
+                                  title="Move to Trash"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Delete
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto max-h-[460px]">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="sticky top-0 bg-rose-50/70">
+                          <tr className="text-slate-600 text-xs uppercase tracking-wider border-b border-rose-200">
+                            <th className="py-2.5 px-4 font-semibold">Name</th>
+                            <th className="py-2.5 px-4 font-semibold">Mobile / ID</th>
+                            <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {trashedStaff.map((s) => (
+                            <tr key={s.id} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-4">
+                                <div className="font-semibold text-slate-800">{s.name}</div>
+                                <div className="text-[11px] text-slate-500">{s.designation} • {s.department}</div>
+                              </td>
+                              <td className="py-2.5 px-4 text-xs text-slate-600">{s.mobile || s.id}</td>
+                              <td className="py-2.5 px-4">
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRestoreStaff(s)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    Restore
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openDeleteModal(s, 'permanent')}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white hover:bg-rose-700 text-xs font-semibold cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Delete Permanently
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {trashedStaff.length === 0 && (
+                            <tr>
+                              <td colSpan={3} className="py-10 text-center text-sm text-slate-500">
+                                Trash khaali hai.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1202,201 +1619,137 @@ export default function App() {
         )}
 
         {/* --- EMPLOYEE SELF-SERVICE VIEW --- */}
-        {!loading && role === 'employee' && (
+        {role === 'employee' && loggedInEmployee && (
           <div className="space-y-6">
-            {!loggedInEmployee ? (
-              <div className="max-w-md mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mt-4">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="p-2.5 rounded-xl bg-[#0F2547] text-[#C59B27]">
-                    <Users className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold text-[#0F2547]">Employee Login</h2>
-                    <p className="text-xs text-slate-500">Apna Mobile Number aur 4-Digit PIN daalein</p>
-                  </div>
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-500">
+                  Mobile: {loggedInEmployee.mobile || loggedInEmployee.id} • {loggedInEmployee.department}
+                </p>
+                <h2 className="text-lg font-bold text-[#0F2547]">{loggedInEmployee.name}</h2>
+                <p className="text-xs text-slate-600">{loggedInEmployee.designation}</p>
+              </div>
+            </div>
+
+            {/* Remaining Leave Balance Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {Object.keys(myLeaveBalance).map((type) => (
+                <div key={type} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+                  <p className="text-xs font-semibold text-slate-500">{type}</p>
+                  <p className="text-2xl font-bold text-[#0F2547] mt-1">
+                    {myLeaveBalance[type].remaining}
+                    <span className="text-xs font-normal text-slate-400"> / {myLeaveBalance[type].total} left</span>
+                  </p>
+                  <p className="text-[11px] text-amber-700 mt-1">Used: {myLeaveBalance[type].used}</p>
                 </div>
-                <form onSubmit={handleEmployeeLogin} className="space-y-4">
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Apply Leave Form */}
+              <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
+                <h3 className="text-base font-bold text-[#0F2547] mb-1">Apply for Leave</h3>
+                <p className="text-xs text-slate-500 mb-4">Your request goes directly to the Principal for approval.</p>
+                <form onSubmit={handleEmpSubmitLeave} className="space-y-3.5">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. 9876543210"
-                      value={empMobileInput}
-                      onChange={(e) => {
-                        setEmpMobileInput(e.target.value);
-                        setEmpLoginError('');
-                      }}
-                      className="w-full px-4 py-2.5 text-center text-base font-bold tracking-wider border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
-                    />
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Leave Type *</label>
+                    <select
+                      value={empLeaveForm.leaveType}
+                      onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, leaveType: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
+                    >
+                      {LEAVE_TYPES.map((lt) => (
+                        <option key={lt} value={lt}>{lt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={empLeaveForm.startDate}
+                        onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, startDate: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
+                      <input
+                        type="date"
+                        required
+                        min={empLeaveForm.startDate}
+                        value={empLeaveForm.endDate}
+                        onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, endDate: e.target.value })}
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
+                      />
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit Secret PIN</label>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Reason *</label>
+                    <textarea
                       required
-                      placeholder="••••"
-                      value={empPinInput}
-                      onChange={(e) => {
-                        setEmpPinInput(e.target.value.replace(/\D/g, ''));
-                        setEmpLoginError('');
-                      }}
-                      className="w-full px-4 py-2.5 text-center text-lg font-bold tracking-[0.5em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                      rows={3}
+                      placeholder="Reason for leave..."
+                      value={empLeaveForm.reason}
+                      onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, reason: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                     />
                   </div>
-                  {empLoginError && (
-                    <p className="text-xs font-semibold text-rose-600 text-center">{empLoginError}</p>
-                  )}
                   <button
                     type="submit"
-                    className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer"
+                    disabled={submittingEmpLeave}
+                    className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer disabled:opacity-60"
                   >
-                    Login to My Leave Portal
+                    {submittingEmpLeave ? 'Submitting...' : 'Submit Leave Request'}
                   </button>
                 </form>
               </div>
-            ) : (
-              <>
-                <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold text-slate-500">
-                      Mobile: {loggedInEmployee.mobile || loggedInEmployee.id} • {loggedInEmployee.department}
-                    </p>
-                    <h2 className="text-lg font-bold text-[#0F2547]">{loggedInEmployee.name}</h2>
-                    <p className="text-xs text-slate-600">{loggedInEmployee.designation}</p>
-                  </div>
-                  <button
-                    onClick={handleEmployeeLogout}
-                    className="flex items-center gap-1.5 self-start sm:self-auto px-4 py-2 text-xs font-semibold rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Logout
-                  </button>
-                </div>
 
-                {/* Remaining Leave Balance Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {Object.keys(myLeaveBalance).map((type) => (
-                    <div key={type} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-                      <p className="text-xs font-semibold text-slate-500">{type}</p>
-                      <p className="text-2xl font-bold text-[#0F2547] mt-1">
-                        {myLeaveBalance[type].remaining}
-                        <span className="text-xs font-normal text-slate-400"> / {myLeaveBalance[type].total} left</span>
-                      </p>
-                      <p className="text-[11px] text-amber-700 mt-1">Used: {myLeaveBalance[type].used}</p>
-                    </div>
-                  ))}
+              {/* My Leave History */}
+              <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-4 border-b border-slate-200 bg-slate-50/60">
+                  <h3 className="text-sm font-bold text-[#0F2547]">My Leave History ({myLeaveHistory.length})</h3>
                 </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                  {/* Apply Leave Form */}
-                  <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
-                    <h3 className="text-base font-bold text-[#0F2547] mb-1">Apply for Leave</h3>
-                    <p className="text-xs text-slate-500 mb-4">Your request goes directly to the Principal for approval.</p>
-                    <form onSubmit={handleEmpSubmitLeave} className="space-y-3.5">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Leave Type *</label>
-                        <select
-                          value={empLeaveForm.leaveType}
-                          onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, leaveType: e.target.value })}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                        >
-                          {LEAVE_TYPES.map((lt) => (
-                            <option key={lt} value={lt}>{lt}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
-                          <input
-                            type="date"
-                            required
-                            value={empLeaveForm.startDate}
-                            onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, startDate: e.target.value })}
-                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
-                          <input
-                            type="date"
-                            required
-                            min={empLeaveForm.startDate}
-                            value={empLeaveForm.endDate}
-                            onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, endDate: e.target.value })}
-                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Reason *</label>
-                        <textarea
-                          required
-                          rows={3}
-                          placeholder="Reason for leave..."
-                          value={empLeaveForm.reason}
-                          onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, reason: e.target.value })}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={submittingEmpLeave}
-                        className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer disabled:opacity-60"
-                      >
-                        {submittingEmpLeave ? 'Submitting...' : 'Submit Leave Request'}
-                      </button>
-                    </form>
-                  </div>
-
-                  {/* My Leave History */}
-                  <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                    <div className="p-4 border-b border-slate-200 bg-slate-50/60">
-                      <h3 className="text-sm font-bold text-[#0F2547]">My Leave History ({myLeaveHistory.length})</h3>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
-                            <th className="py-3 px-4">Type</th>
-                            <th className="py-3 px-4">Dates</th>
-                            <th className="py-3 px-4">Status</th>
-                            <th className="py-3 px-4">Principal Remarks</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 text-sm">
-                          {myLeaveHistory.map((l) => (
-                            <tr key={l.id}>
-                              <td className="py-3 px-4 font-semibold text-[#0F2547]">{l.leaveType}</td>
-                              <td className="py-3 px-4 text-xs text-slate-600">
-                                {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
-                              </td>
-                              <td className="py-3 px-4"><StatusBadge status={l.status} /></td>
-                              <td className="py-3 px-4 text-xs text-slate-500 italic">{l.remarks || 'Pending'}</td>
-                            </tr>
-                          ))}
-                          {myLeaveHistory.length === 0 && (
-                            <tr>
-                              <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
-                                Abhi tak koi leave apply nahi ki gayi hai.
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                        <th className="py-3 px-4">Type</th>
+                        <th className="py-3 px-4">Dates</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Principal Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {myLeaveHistory.map((l) => (
+                        <tr key={l.id}>
+                          <td className="py-3 px-4 font-semibold text-[#0F2547]">{l.leaveType}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600">
+                            {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                          </td>
+                          <td className="py-3 px-4"><StatusBadge status={l.status} /></td>
+                          <td className="py-3 px-4 text-xs text-slate-500 italic">{l.remarks || 'Pending'}</td>
+                        </tr>
+                      ))}
+                      {myLeaveHistory.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
+                            Abhi tak koi leave apply nahi ki gayi hai.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
-              </>
-            )}
+              </div>
+            </div>
           </div>
         )}
 
         {/* --- PRINCIPAL VIEW --- */}
-        {!loading && role === 'principal' && (
+        {role === 'principal' && (
           <div className="space-y-6">
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
@@ -1576,60 +1929,100 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Principal PIN Lock Modal */}
-      {showPinModal && (
+      {/* Delete Staff Warning -> Operator PIN Modal */}
+      {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-lg bg-[#0F2547] text-[#C59B27]">
-                  <Lock className="w-5 h-5" />
+            {deleteStep === 'warning' ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-rose-100 text-rose-700">
+                    <AlertCircle className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-[#0F2547]">
+                      {deleteTarget.mode === 'trash' ? 'Move Staff to Trash?' : 'Permanent Delete Warning'}
+                    </h3>
+                    <p className="text-xs text-slate-500">Please confirm carefully</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-[#0F2547]">Principal Access</h3>
-                  <p className="text-xs text-slate-500">Enter 4-digit PIN to continue</p>
+                <p className="text-sm text-slate-700 bg-rose-50/70 border border-rose-200 rounded-xl p-3">
+                  {deleteTarget.mode === 'trash'
+                    ? `Kya aap "${deleteTarget.staff.name}" ki details ko Trash mein bhejna chahte hain? Zaroorat padne par aap Trash se restore kar sakte hain.`
+                    : `Kya aap "${deleteTarget.staff.name}" ko hamesha (permanently) delete karna chahte hain? Yeh wapas restore nahi hoga.`}
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDeleteModal}
+                    className="flex-1 py-2.5 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteStep('pin')}
+                    className="flex-1 py-2.5 text-sm font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                  >
+                    Yes, Continue
+                  </button>
                 </div>
               </div>
-              <button
-                onClick={() => setShowPinModal(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleVerifyPin} className="space-y-4">
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                autoFocus
-                placeholder="Enter PIN"
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  setPinError('');
-                }}
-                className="w-full px-4 py-2.5 text-center text-lg tracking-[0.4em] font-bold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
-              />
-              {pinError && (
-                <p className="text-xs font-semibold text-rose-600 text-center">{pinError}</p>
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPinModal(false)}
-                  className="flex-1 py-2.5 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
-                >
-                  Unlock
-                </button>
-              </div>
-            </form>
+            ) : (
+              <form onSubmit={handleConfirmDeleteWithPin} className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-[#0F2547] text-[#C59B27]">
+                      <Lock className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-[#0F2547]">Operator PIN Required</h3>
+                      <p className="text-xs text-slate-500">Confirm with Feeder PIN to delete</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={closeDeleteModal}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoFocus
+                  required
+                  placeholder="Enter Operator PIN"
+                  value={deletePinInput}
+                  onChange={(e) => {
+                    setDeletePinInput(e.target.value);
+                    setDeletePinError('');
+                  }}
+                  className="w-full px-4 py-2.5 text-center text-lg tracking-[0.4em] font-bold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                />
+                {deletePinError && (
+                  <p className="text-xs font-semibold text-rose-600 text-center">{deletePinError}</p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDeleteModal}
+                    className="flex-1 py-2.5 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deletingStaff}
+                    className="flex-1 py-2.5 text-sm font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer disabled:opacity-60"
+                  >
+                    {deletingStaff ? 'Deleting...' : deleteTarget.mode === 'trash' ? 'Move to Trash' : 'Delete Forever'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
