@@ -59,7 +59,7 @@ const DEFAULT_LEAVE_QUOTA = {
 };
 
 // --- Constants & Seed Data ---
-const DEPARTMENTS = ['All', 'Teaching', 'Non-Teaching', 'Admin', 'Lab Staff'];
+const DEPARTMENTS = ['All', 'Teaching', 'Non-Teaching'];
 const LEAVE_TYPES = [
   'Casual Leave',
   'Medical Leave',
@@ -84,12 +84,12 @@ const SEED_STAFF = [
   { id: 'staff-2', mobile: '9876543211', pin: '7392', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics', casualQuota: 12 },
   { id: 'staff-3', mobile: '9876543212', pin: '6154', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature', casualQuota: 12 },
   { id: 'staff-4', mobile: '9876543213', pin: '2948', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science', casualQuota: 12 },
-  { id: 'staff-5', mobile: '9876543214', pin: '8537', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration', casualQuota: 12 },
+  { id: 'staff-5', mobile: '9876543214', pin: '8537', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Administration', casualQuota: 12 },
   { id: 'staff-6', mobile: '9876543215', pin: '3719', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts', casualQuota: 12 },
-  { id: 'staff-7', mobile: '9876543216', pin: '5284', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab', casualQuota: 12 },
-  { id: 'staff-8', mobile: '9876543217', pin: '9163', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab', casualQuota: 12 },
+  { id: 'staff-7', mobile: '9876543216', pin: '5284', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Physics Lab', casualQuota: 12 },
+  { id: 'staff-8', mobile: '9876543217', pin: '9163', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Non-Teaching', staffType: 'Contractual', subject: 'Chemistry Lab', casualQuota: 12 },
   { id: 'staff-9', mobile: '9876543218', pin: '1472', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library', casualQuota: 12 },
-  { id: 'staff-10', mobile: '9876543219', pin: '6825', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office', casualQuota: 12 },
+  { id: 'staff-10', mobile: '9876543219', pin: '6825', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Non-Teaching', staffType: 'Contractual', subject: 'Principal Office', casualQuota: 12 },
 ];
 
 // --- Helper Badge Components ---
@@ -118,13 +118,11 @@ const DeptBadge = ({ dept }) => {
   const styles = {
     Teaching: 'bg-indigo-50 text-indigo-800 border-indigo-200',
     'Non-Teaching': 'bg-slate-100 text-slate-700 border-slate-200',
-    Admin: 'bg-amber-50 text-amber-900 border-amber-200',
-    'Lab Staff': 'bg-teal-50 text-teal-800 border-teal-200',
   };
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
-        styles[dept] || 'bg-slate-50 text-slate-600 border-slate-200'
+        styles[dept] || 'bg-slate-100 text-slate-700 border-slate-200'
       }`}
     >
       {dept}
