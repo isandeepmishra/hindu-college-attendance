@@ -170,6 +170,9 @@ export default function App() {
   // Principal "On Leave" Details Modal
   const [showOnLeaveModal, setShowOnLeaveModal] = useState(false);
 
+  // Principal Selected Employee Leave Details Modal
+  const [principalSelectedStaff, setPrincipalSelectedStaff] = useState(null);
+
   // Employee Login State (Mobile Number + 4-digit PIN)
   const [empMobileInput, setEmpMobileInput] = useState('');
   const [empPinInput, setEmpPinInput] = useState('');
@@ -400,6 +403,12 @@ export default function App() {
         };
       });
   }, [activeStaff, savedDayRecords, draftAttendance, leaveRequests, selectedDate]);
+
+  // Leave history for Principal-clicked employee
+  const principalSelectedStaffHistory = useMemo(() => {
+    if (!principalSelectedStaff) return [];
+    return leaveRequests.filter((l) => l.staffId === principalSelectedStaff.id);
+  }, [leaveRequests, principalSelectedStaff]);
 
   const filteredStaff = useMemo(() => {
     return activeStaff.filter((s) => {
@@ -1952,7 +1961,7 @@ export default function App() {
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-slate-50/60">
                 <div>
                   <h2 className="text-base font-bold text-[#0F2547]">Daily Attendance Overview</h2>
-                  <p className="text-xs text-slate-500">Showing staff status for {selectedDate}</p>
+                  <p className="text-xs text-slate-500">Click any staff member's name to view remaining leave balance & dates taken</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 print:hidden">
                   <div className="relative">
@@ -2013,7 +2022,16 @@ export default function App() {
                       const st = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
                       return (
                         <tr key={s.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-semibold text-sm text-[#0F2547]">{s.name}</td>
+                          <td className="py-3 px-4">
+                            <button
+                              type="button"
+                              onClick={() => setPrincipalSelectedStaff(s)}
+                              className="font-semibold text-sm text-[#0F2547] hover:underline text-left cursor-pointer"
+                              title="Click to view remaining leave balance & history"
+                            >
+                              {s.name}
+                            </button>
+                          </td>
                           <td className="py-3 px-4 text-xs text-slate-600">{s.designation}</td>
                           <td className="py-3 px-4"><DeptBadge dept={s.department} /></td>
                           <td className="py-3 px-4 text-right"><StatusBadge status={st} /></td>
@@ -2034,6 +2052,124 @@ export default function App() {
           <span>Hindu College, Amritsar • Institutional Attendance & Leave Portal</span>
         </div>
       </footer>
+
+      {/* Principal Clicked Employee Leave Details & History Modal */}
+      {principalSelectedStaff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+          <div className="w-full max-w-2xl bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27] shrink-0">
+              <div>
+                <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
+                  Employee Leave Record • Hindu College, Amritsar
+                </p>
+                <h3 className="text-base font-bold">{principalSelectedStaff.name}</h3>
+                <p className="text-xs text-slate-200">
+                  {principalSelectedStaff.designation} • {principalSelectedStaff.department}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrincipalSelectedStaff(null)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5">
+              {/* Remaining Leave Balance */}
+              <div>
+                <h4 className="text-xs font-bold text-[#0F2547] uppercase tracking-wider mb-2.5">
+                  Remaining Leave Balance
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  {Object.entries(getStaffLeaveBalance(principalSelectedStaff)).map(
+                    ([type, info]) => (
+                      <div
+                        key={type}
+                        className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center"
+                      >
+                        <p className="text-[11px] font-semibold text-slate-600">{type}</p>
+                        <p className="text-xl font-bold text-[#0F2547] mt-0.5">
+                          {info.remaining}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            {' '}
+                            / {info.total}
+                          </span>
+                        </p>
+                        <p className="text-[10px] text-amber-700 mt-0.5">
+                          Used: {info.used}
+                        </p>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Leave Dates Taken History */}
+              <div>
+                <h4 className="text-xs font-bold text-[#0F2547] uppercase tracking-wider mb-2.5">
+                  Leave History — Dates Taken ({principalSelectedStaffHistory.length})
+                </h4>
+                {principalSelectedStaffHistory.length === 0 ? (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-xs text-slate-500">
+                    Is employee ne abhi tak koi leave nahi li hai.
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                            <th className="py-2.5 px-3 font-semibold">Type</th>
+                            <th className="py-2.5 px-3 font-semibold">Dates (Kis Din)</th>
+                            <th className="py-2.5 px-3 font-semibold">Days</th>
+                            <th className="py-2.5 px-3 font-semibold">Status</th>
+                            <th className="py-2.5 px-3 font-semibold">Reason</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {principalSelectedStaffHistory.map((l) => {
+                            const days = getLeaveDaysCount(l.startDate, l.endDate);
+                            return (
+                              <tr key={l.id} className="hover:bg-slate-50">
+                                <td className="py-2.5 px-3 font-semibold text-[#0F2547]">
+                                  {l.leaveType}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                                  {l.startDate}
+                                  {l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-amber-700">
+                                  {days} {days === 1 ? 'Day' : 'Days'}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <StatusBadge status={l.status} />
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-600 max-w-[180px]">
+                                  {l.reason}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPrincipalSelectedStaff(null)}
+                className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Switch to Principal PIN Modal (when logged in as Operator) */}
       {showSwitchPrincipalModal && (
