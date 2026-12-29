@@ -84,6 +84,13 @@ const getTodayString = () => {
 
 const generateRandomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 
+const getLeaveDaysCount = (startDate, endDate) => {
+  if (!startDate || !endDate) return 1;
+  const start = new Date(startDate + 'T00:00:00');
+  const end = new Date(endDate + 'T00:00:00');
+  return Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+};
+
 const SEED_STAFF = [
   { id: 'staff-1', mobile: '9876543210', pin: '4821', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce', casualQuota: 12 },
   { id: 'staff-2', mobile: '9876543211', pin: '7392', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics', casualQuota: 12 },
@@ -154,6 +161,14 @@ export default function App() {
   const [opLoginError, setOpLoginError] = useState('');
   const [prinPinInput, setPrinPinInput] = useState('');
   const [prinLoginError, setPrinLoginError] = useState('');
+
+  // Quick Switch to Principal Modal (from Operator header)
+  const [showSwitchPrincipalModal, setShowSwitchPrincipalModal] = useState(false);
+  const [switchPrinPin, setSwitchPrinPin] = useState('');
+  const [switchPrinError, setSwitchPrinError] = useState('');
+
+  // Principal "On Leave" Details Modal
+  const [showOnLeaveModal, setShowOnLeaveModal] = useState(false);
 
   // Employee Login State (Mobile Number + 4-digit PIN)
   const [empMobileInput, setEmpMobileInput] = useState('');
@@ -284,9 +299,7 @@ export default function App() {
 
     leaveRequests.forEach((l) => {
       if (l.staffId === staffId && l.status === 'Approved') {
-        const start = new Date(l.startDate + 'T00:00:00');
-        const end = new Date(l.endDate + 'T00:00:00');
-        const diffDays = Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+        const diffDays = getLeaveDaysCount(l.startDate, l.endDate);
         if (balance[l.leaveType]) {
           balance[l.leaveType].used += diffDays;
           balance[l.leaveType].remaining = Math.max(
@@ -350,6 +363,43 @@ export default function App() {
     const pendingLeaves = leaveRequests.filter((l) => l.status === 'Pending').length;
     return { total, present, onLeave, absent, halfDay, pendingLeaves };
   }, [activeStaff, savedDayRecords, draftAttendance, leaveRequests]);
+
+  // Staff currently On Leave on selectedDate with number of days
+  const onLeaveDetailsList = useMemo(() => {
+    return activeStaff
+      .filter((s) => {
+        const st = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
+        return st === 'On Leave';
+      })
+      .map((s) => {
+        const activeLeave =
+          leaveRequests.find(
+            (l) =>
+              l.staffId === s.id &&
+              l.status === 'Approved' &&
+              l.startDate <= selectedDate &&
+              l.endDate >= selectedDate
+          ) ||
+          leaveRequests.find(
+            (l) =>
+              l.staffId === s.id &&
+              l.startDate <= selectedDate &&
+              l.endDate >= selectedDate
+          );
+
+        return {
+          staffId: s.id,
+          name: s.name,
+          designation: s.designation,
+          department: s.department,
+          leaveType: activeLeave?.leaveType || 'Marked On Leave',
+          startDate: activeLeave?.startDate || selectedDate,
+          endDate: activeLeave?.endDate || selectedDate,
+          days: activeLeave ? getLeaveDaysCount(activeLeave.startDate, activeLeave.endDate) : 1,
+          status: activeLeave?.status || 'Marked Manually',
+        };
+      });
+  }, [activeStaff, savedDayRecords, draftAttendance, leaveRequests, selectedDate]);
 
   const filteredStaff = useMemo(() => {
     return activeStaff.filter((s) => {
@@ -423,6 +473,18 @@ export default function App() {
       setRole('principal');
     } else {
       setPrinLoginError('Galat Principal PIN. Dobara koshish karein.');
+    }
+  };
+
+  const handleSwitchToPrincipal = (e) => {
+    e.preventDefault();
+    if (switchPrinPin.trim() === PRINCIPAL_PIN) {
+      setShowSwitchPrincipalModal(false);
+      setSwitchPrinPin('');
+      setSwitchPrinError('');
+      setRole('principal');
+    } else {
+      setSwitchPrinError('Galat Principal PIN. Dobara koshish karein.');
     }
   };
 
@@ -1043,13 +1105,46 @@ export default function App() {
               </div>
             </div>
 
-            <button
-              onClick={handleLogoutToWelcome}
-              className="flex items-center gap-2 self-start md:self-auto px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer print:hidden"
-            >
-              <LogOut className="w-4 h-4 text-[#C59B27]" />
-              <span>Logout / Switch Portal</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto print:hidden">
+              {/* Principal can open Operator / Data Feeder directly */}
+              {role === 'principal' && (
+                <button
+                  onClick={() => setRole('operator')}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#C59B27] text-[#0F2547] hover:bg-[#d4a92e] shadow-sm transition-all cursor-pointer"
+                >
+                  <UserCog className="w-4 h-4" />
+                  <span>Operator / Data Feeder</span>
+                </button>
+              )}
+
+              {/* Operator / Data Feeder can open Principal View (PIN protected) */}
+              {role === 'operator' && (
+                <button
+                  onClick={() => {
+                    setSwitchPrinPin('');
+                    setSwitchPrinError('');
+                    setShowSwitchPrincipalModal(true);
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#C59B27] text-[#0F2547] hover:bg-[#d4a92e] shadow-sm transition-all cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Principal View</span>
+                  {kpiStats.pendingLeaves > 0 && (
+                    <span className="ml-0.5 inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-600 text-white">
+                      {kpiStats.pendingLeaves}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                onClick={handleLogoutToWelcome}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 text-[#C59B27]" />
+                <span>Logout</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -1766,13 +1861,24 @@ export default function App() {
                 </div>
                 <div className="text-2xl font-bold text-emerald-700">{kpiStats.present}</div>
               </div>
-              <div className="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
+              {/* Clickable On Leave Card */}
+              <button
+                type="button"
+                onClick={() => setShowOnLeaveModal(true)}
+                className="text-left bg-white hover:bg-amber-50/70 rounded-xl border-2 border-amber-300 hover:border-amber-500 p-4 shadow-sm transition-all cursor-pointer group"
+                title="Click to view staff on leave & days"
+              >
                 <div className="flex items-center justify-between text-amber-800 mb-2">
                   <span className="text-xs font-semibold uppercase tracking-wide">On Leave</span>
                   <Clock className="w-4 h-4 text-amber-600" />
                 </div>
-                <div className="text-2xl font-bold text-amber-700">{kpiStats.onLeave}</div>
-              </div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-2xl font-bold text-amber-700">{kpiStats.onLeave}</span>
+                  <span className="text-[11px] font-semibold text-amber-700 group-hover:underline">
+                    View details →
+                  </span>
+                </div>
+              </button>
               <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-sm">
                 <div className="flex items-center justify-between text-rose-700 mb-2">
                   <span className="text-xs font-semibold uppercase tracking-wide">Absent / Half</span>
@@ -1928,6 +2034,131 @@ export default function App() {
           <span>Hindu College, Amritsar • Institutional Attendance & Leave Portal</span>
         </div>
       </footer>
+
+      {/* Switch to Principal PIN Modal (when logged in as Operator) */}
+      {showSwitchPrincipalModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-[#0F2547] text-[#C59B27]">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#0F2547]">Principal Access</h3>
+                  <p className="text-xs text-slate-500">Enter Principal PIN to switch</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSwitchPrincipalModal(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSwitchToPrincipal} className="space-y-4">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                required
+                placeholder="••••"
+                value={switchPrinPin}
+                onChange={(e) => {
+                  setSwitchPrinPin(e.target.value);
+                  setSwitchPrinError('');
+                }}
+                className="w-full px-4 py-2.5 text-center text-lg tracking-[0.5em] font-bold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+              />
+              {switchPrinError && (
+                <p className="text-xs font-semibold text-rose-600 text-center">{switchPrinError}</p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSwitchPrincipalModal(false)}
+                  className="flex-1 py-2.5 text-sm font-semibold rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+                >
+                  Open Principal View
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Principal "On Leave" Details Modal */}
+      {showOnLeaveModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+          <div className="w-full max-w-lg bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden">
+            <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27]">
+              <div>
+                <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
+                  Staff On Leave • {selectedDate}
+                </p>
+                <h3 className="text-base font-bold">
+                  {onLeaveDetailsList.length} Staff Member{onLeaveDetailsList.length === 1 ? '' : 's'} On Leave
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOnLeaveModal(false)}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 max-h-[420px] overflow-y-auto space-y-3">
+              {onLeaveDetailsList.length === 0 ? (
+                <div className="text-center py-6 text-sm text-slate-500">
+                  Is tareekh ({selectedDate}) ko koi bhi staff member On Leave nahi hai.
+                </div>
+              ) : (
+                onLeaveDetailsList.map((item) => (
+                  <div
+                    key={item.staffId}
+                    className="bg-amber-50/60 border border-amber-200 rounded-xl p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-[#0F2547]">{item.name}</p>
+                      <p className="text-xs text-slate-600">
+                        {item.designation} • {item.department}
+                      </p>
+                      <p className="text-[11px] text-amber-800 font-medium mt-1">
+                        {item.leaveType} ({item.startDate}
+                        {item.endDate !== item.startDate ? ` to ${item.endDate}` : ''})
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 bg-white border border-amber-300 rounded-lg px-3 py-1.5">
+                      <p className="text-lg font-bold text-amber-700 leading-none">{item.days}</p>
+                      <p className="text-[10px] font-semibold text-slate-500 uppercase mt-0.5">
+                        {item.days === 1 ? 'Day' : 'Days'}
+                      </p>
+                    </div>
+                  </div>
+                ))
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowOnLeaveModal(false)}
+                className="w-full mt-2 py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Staff Warning -> Operator PIN Modal */}
       {deleteTarget && (
