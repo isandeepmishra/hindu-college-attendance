@@ -31,6 +31,7 @@ import {
   UserPlus,
   Lock,
   LogOut,
+  RefreshCw,
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
@@ -76,17 +77,19 @@ const getTodayString = () => {
   return `${y}-${m}-${d}`;
 };
 
+const generateRandomPin = () => String(Math.floor(1000 + Math.random() * 9000));
+
 const SEED_STAFF = [
-  { id: 'staff-1', empId: '101', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce' },
-  { id: 'staff-2', empId: '102', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics' },
-  { id: 'staff-3', empId: '103', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature' },
-  { id: 'staff-4', empId: '104', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science' },
-  { id: 'staff-5', empId: '105', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration' },
-  { id: 'staff-6', empId: '106', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts' },
-  { id: 'staff-7', empId: '107', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab' },
-  { id: 'staff-8', empId: '108', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab' },
-  { id: 'staff-9', empId: '109', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library' },
-  { id: 'staff-10', empId: '110', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office' },
+  { id: 'staff-1', mobile: '9876543210', pin: '4821', name: 'Dr. J. P. Singh', designation: 'Professor & HOD', department: 'Teaching', staffType: 'Permanent', subject: 'Commerce' },
+  { id: 'staff-2', mobile: '9876543211', pin: '7392', name: 'Prof. Sanjay Khanna', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Economics' },
+  { id: 'staff-3', mobile: '9876543212', pin: '6154', name: 'Ritu Jaitley', designation: 'Assistant Professor', department: 'Teaching', staffType: 'Permanent', subject: 'English Literature' },
+  { id: 'staff-4', mobile: '9876543213', pin: '2948', name: 'Dr. Meenakshi Sharma', designation: 'Associate Professor', department: 'Teaching', staffType: 'Permanent', subject: 'Computer Science' },
+  { id: 'staff-5', mobile: '9876543214', pin: '8537', name: 'Lalit Sharma', designation: 'Office Superintendent', department: 'Admin', staffType: 'Permanent', subject: 'Administration' },
+  { id: 'staff-6', mobile: '9876543215', pin: '3719', name: 'Joginder Sharma', designation: 'Senior Clerk', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Accounts' },
+  { id: 'staff-7', mobile: '9876543216', pin: '5284', name: 'Harpreet Kaur', designation: 'Lab Assistant', department: 'Lab Staff', staffType: 'Permanent', subject: 'Physics Lab' },
+  { id: 'staff-8', mobile: '9876543217', pin: '9163', name: 'Rajesh Verma', designation: 'Lab Technician', department: 'Lab Staff', staffType: 'Contractual', subject: 'Chemistry Lab' },
+  { id: 'staff-9', mobile: '9876543218', pin: '1472', name: 'Sunita Rani', designation: 'Library Restorer', department: 'Non-Teaching', staffType: 'Permanent', subject: 'Central Library' },
+  { id: 'staff-10', mobile: '9876543219', pin: '6825', name: 'Vikramjit Singh', designation: 'Data Entry Operator', department: 'Admin', staffType: 'Contractual', subject: 'Principal Office' },
 ];
 
 // --- Helper Badge Components ---
@@ -145,8 +148,9 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
-  // Employee Login State
-  const [empIdInput, setEmpIdInput] = useState('');
+  // Employee Login State (Mobile Number + 4-digit PIN)
+  const [empMobileInput, setEmpMobileInput] = useState('');
+  const [empPinInput, setEmpPinInput] = useState('');
   const [loggedInEmployee, setLoggedInEmployee] = useState(null);
   const [empLoginError, setEmpLoginError] = useState('');
   const [empLeaveForm, setEmpLeaveForm] = useState({
@@ -175,7 +179,8 @@ export default function App() {
   const [submittingLeave, setSubmittingLeave] = useState(false);
 
   const [staffForm, setStaffForm] = useState({
-    empId: '',
+    mobile: '',
+    pin: generateRandomPin(),
     name: '',
     designation: '',
     department: 'Teaching',
@@ -264,7 +269,7 @@ export default function App() {
       const matchesQuery =
         !q ||
         (s.name || '').toLowerCase().includes(q) ||
-        (s.empId || '').toLowerCase().includes(q) ||
+        (s.mobile || '').toLowerCase().includes(q) ||
         (s.designation || '').toLowerCase().includes(q) ||
         (s.subject || '').toLowerCase().includes(q);
       return matchesDept && matchesQuery;
@@ -339,25 +344,38 @@ export default function App() {
     }
   };
 
-  // --- Employee Login & Leave Handlers ---
+  // --- Employee Login (Mobile Number + 4-Digit PIN) ---
   const handleEmployeeLogin = (e) => {
     e.preventDefault();
-    const code = empIdInput.trim().toUpperCase();
-    const found = staffList.find(
-      (s) => String(s.empId || s.id).trim().toUpperCase() === code
-    );
-    if (found) {
-      setLoggedInEmployee(found);
-      setEmpLoginError('');
-      setEmpIdInput('');
-    } else {
-      setEmpLoginError('Invalid Employee ID. Please check with office.');
+    const enteredMobile = empMobileInput.trim();
+    const enteredPin = empPinInput.trim();
+
+    const found = staffList.find((s) => {
+      const staffKey = String(s.mobile || s.empId || s.id).trim();
+      return staffKey.toLowerCase() === enteredMobile.toLowerCase();
+    });
+
+    if (!found) {
+      setEmpLoginError('Mobile Number / ID not found. Please check with office.');
+      return;
     }
+
+    const expectedPin = String(found.pin || '1234').trim();
+    if (enteredPin !== expectedPin) {
+      setEmpLoginError('Incorrect 4-digit PIN. Please try again.');
+      return;
+    }
+
+    setLoggedInEmployee(found);
+    setEmpLoginError('');
+    setEmpMobileInput('');
+    setEmpPinInput('');
   };
 
   const handleEmployeeLogout = () => {
     setLoggedInEmployee(null);
-    setEmpIdInput('');
+    setEmpMobileInput('');
+    setEmpPinInput('');
     setEmpLoginError('');
   };
 
@@ -465,15 +483,22 @@ export default function App() {
 
   const handleAddStaff = async (e) => {
     e.preventDefault();
-    if (!staffForm.empId.trim() || !staffForm.name.trim() || !staffForm.designation.trim()) {
-      showToast('Please enter Employee ID, name, and designation.', 'error');
+    const cleanMobile = staffForm.mobile.trim();
+    const cleanPin = staffForm.pin.trim();
+
+    if (!cleanMobile || !cleanPin || !staffForm.name.trim() || !staffForm.designation.trim()) {
+      showToast('Please enter Mobile Number, 4-digit PIN, Name, and Designation.', 'error');
+      return;
+    }
+    if (!/^\d{4}$/.test(cleanPin)) {
+      showToast('PIN must be exactly 4 digits.', 'error');
       return;
     }
     const duplicate = staffList.find(
-      (s) => String(s.empId || '').trim().toUpperCase() === staffForm.empId.trim().toUpperCase()
+      (s) => String(s.mobile || '').trim() === cleanMobile
     );
     if (duplicate) {
-      showToast('This Employee ID is already assigned to another staff member.', 'error');
+      showToast('This Mobile Number is already registered to another staff member.', 'error');
       return;
     }
     setSubmittingStaff(true);
@@ -481,7 +506,8 @@ export default function App() {
       const id = `staff-${Date.now()}`;
       await setDoc(doc(db, 'staff', id), {
         id,
-        empId: staffForm.empId.trim().toUpperCase(),
+        mobile: cleanMobile,
+        pin: cleanPin,
         name: staffForm.name.trim(),
         designation: staffForm.designation.trim(),
         department: staffForm.department,
@@ -490,14 +516,15 @@ export default function App() {
         createdAt: new Date().toISOString(),
       });
       setStaffForm({
-        empId: '',
+        mobile: '',
+        pin: generateRandomPin(),
         name: '',
         designation: '',
         department: 'Teaching',
         staffType: 'Permanent',
         subject: '',
       });
-      showToast('Staff member added & synced to all devices!', 'success');
+      showToast(`Staff added! Mobile: ${cleanMobile} | PIN: ${cleanPin}`, 'success');
     } catch (err) {
       showToast('Error adding staff member.', 'error');
     }
@@ -545,12 +572,12 @@ export default function App() {
   };
 
   const handleExportCSV = () => {
-    const headers = ['Date', 'Emp ID', 'Staff Name', 'Designation', 'Department', 'Staff Type', 'Status'];
+    const headers = ['Date', 'Mobile No', 'Staff Name', 'Designation', 'Department', 'Staff Type', 'Status'];
     const rows = staffList.map((s) => {
       const status = savedDayRecords[s.id] || draftAttendance[s.id] || 'Present';
       return [
         selectedDate,
-        `"${s.empId || s.id}"`,
+        `"${s.mobile || s.id}"`,
         `"${s.name}"`,
         `"${s.designation}"`,
         s.department,
@@ -793,12 +820,7 @@ export default function App() {
                         return (
                           <tr key={staff.id} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-3.5 px-4">
-                              <div className="font-semibold text-sm text-[#0F2547]">
-                                {staff.name}{' '}
-                                <span className="text-[11px] font-medium text-slate-400">
-                                  (ID: {staff.empId || staff.id})
-                                </span>
-                              </div>
+                              <div className="font-semibold text-sm text-[#0F2547]">{staff.name}</div>
                               <div className="text-xs text-slate-500">
                                 {staff.designation}{staff.subject ? ` • ${staff.subject}` : ''}
                               </div>
@@ -856,7 +878,7 @@ export default function App() {
                       <option value="">-- Choose Staff Member --</option>
                       {staffList.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.name} (ID: {s.empId || s.id} - {s.department})
+                          {s.name} ({s.mobile || s.id} - {s.department})
                         </option>
                       ))}
                     </select>
@@ -968,18 +990,43 @@ export default function App() {
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 h-fit">
                   <h2 className="text-base font-bold text-[#0F2547] mb-1">Add New Staff Member</h2>
-                  <p className="text-xs text-slate-500 mb-4">Add staff with a unique Employee ID for portal login.</p>
+                  <p className="text-xs text-slate-500 mb-4">Set Mobile Number and 4-digit random PIN for employee login.</p>
                   <form onSubmit={handleAddStaff} className="space-y-3.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Unique Employee ID *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. 111 ya HCA111"
-                        value={staffForm.empId}
-                        onChange={(e) => setStaffForm({ ...staffForm, empId: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 uppercase font-semibold"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number *</label>
+                        <input
+                          type="tel"
+                          required
+                          maxLength={10}
+                          placeholder="e.g. 9876543210"
+                          value={staffForm.mobile}
+                          onChange={(e) => setStaffForm({ ...staffForm, mobile: e.target.value.replace(/\D/g, '') })}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit PIN *</label>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            maxLength={4}
+                            placeholder="4 digits"
+                            value={staffForm.pin}
+                            onChange={(e) => setStaffForm({ ...staffForm, pin: e.target.value.replace(/\D/g, '') })}
+                            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 font-bold tracking-widest text-center"
+                          />
+                          <button
+                            type="button"
+                            title="Generate Random PIN"
+                            onClick={() => setStaffForm({ ...staffForm, pin: generateRandomPin() })}
+                            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-slate-100 hover:bg-slate-200 text-[#0F2547] cursor-pointer"
+                          >
+                            <RefreshCw className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
@@ -1058,21 +1105,26 @@ export default function App() {
                     <table className="w-full text-left border-collapse">
                       <thead className="sticky top-0 bg-slate-50">
                         <tr className="text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
-                          <th className="py-2.5 px-4 font-semibold">Emp ID</th>
+                          <th className="py-2.5 px-4 font-semibold">Mobile / ID</th>
+                          <th className="py-2.5 px-4 font-semibold">PIN</th>
                           <th className="py-2.5 px-4 font-semibold">Name</th>
-                          <th className="py-2.5 px-4 font-semibold">Designation</th>
                           <th className="py-2.5 px-4 font-semibold">Department</th>
-                          <th className="py-2.5 px-4 font-semibold">Type</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-sm">
                         {staffList.map((s) => (
                           <tr key={s.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-4 font-bold text-xs text-slate-700">{s.empId || s.id}</td>
-                            <td className="py-2.5 px-4 font-semibold text-[#0F2547]">{s.name}</td>
-                            <td className="py-2.5 px-4 text-slate-600 text-xs">{s.designation}</td>
+                            <td className="py-2.5 px-4 font-bold text-xs text-slate-700">{s.mobile || s.id}</td>
+                            <td className="py-2.5 px-4">
+                              <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 tracking-wider">
+                                {s.pin || '1234'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <div className="font-semibold text-[#0F2547]">{s.name}</div>
+                              <div className="text-[11px] text-slate-500">{s.designation}</div>
+                            </td>
                             <td className="py-2.5 px-4"><DeptBadge dept={s.department} /></td>
-                            <td className="py-2.5 px-4 text-xs text-slate-500">{s.staffType || 'Permanent'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1089,27 +1141,46 @@ export default function App() {
           <div className="space-y-6">
             {!loggedInEmployee ? (
               <div className="max-w-md mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mt-4">
-                <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center gap-3 mb-5">
                   <div className="p-2.5 rounded-xl bg-[#0F2547] text-[#C59B27]">
                     <Users className="w-5 h-5" />
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-[#0F2547]">Employee Login</h2>
-                    <p className="text-xs text-slate-500">Apna Unique Employee ID / Number daalein</p>
+                    <p className="text-xs text-slate-500">Apna Mobile Number aur 4-Digit PIN daalein</p>
                   </div>
                 </div>
                 <form onSubmit={handleEmployeeLogin} className="space-y-4">
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. 101 ya HCA001"
-                    value={empIdInput}
-                    onChange={(e) => {
-                      setEmpIdInput(e.target.value);
-                      setEmpLoginError('');
-                    }}
-                    className="w-full px-4 py-2.5 text-center text-base font-bold tracking-widest uppercase border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. 9876543210"
+                      value={empMobileInput}
+                      onChange={(e) => {
+                        setEmpMobileInput(e.target.value);
+                        setEmpLoginError('');
+                      }}
+                      className="w-full px-4 py-2.5 text-center text-base font-bold tracking-wider border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">4-Digit Secret PIN</label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      required
+                      placeholder="••••"
+                      value={empPinInput}
+                      onChange={(e) => {
+                        setEmpPinInput(e.target.value.replace(/\D/g, ''));
+                        setEmpLoginError('');
+                      }}
+                      className="w-full px-4 py-2.5 text-center text-lg font-bold tracking-[0.5em] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2547]"
+                    />
+                  </div>
                   {empLoginError && (
                     <p className="text-xs font-semibold text-rose-600 text-center">{empLoginError}</p>
                   )}
@@ -1117,7 +1188,7 @@ export default function App() {
                     type="submit"
                     className="w-full py-2.5 bg-[#0F2547] text-white text-sm font-semibold rounded-lg hover:bg-[#163461] cursor-pointer"
                   >
-                    View My Leave Details
+                    Login to My Leave Portal
                   </button>
                 </form>
               </div>
@@ -1126,7 +1197,7 @@ export default function App() {
                 <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-slate-500">
-                      ID: {loggedInEmployee.empId || loggedInEmployee.id} • {loggedInEmployee.department}
+                      Mobile: {loggedInEmployee.mobile || loggedInEmployee.id} • {loggedInEmployee.department}
                     </p>
                     <h2 className="text-lg font-bold text-[#0F2547]">{loggedInEmployee.name}</h2>
                     <p className="text-xs text-slate-600">{loggedInEmployee.designation}</p>
