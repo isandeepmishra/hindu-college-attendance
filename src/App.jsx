@@ -1061,16 +1061,18 @@ export default function App() {
             </div>
           )}
         </main>
-
+// --- FOOTER AREA ---
         <footer className="py-5 text-center text-xs text-slate-500 border-t border-slate-200 bg-white">
-          <div className="flex items-center justify-center gap-1.5">
-            <Building2 className="w-3.5 h-3.5 text-[#C59B27]" />
-            <span>Hindu College, Amritsar • Official Online Attendance & Leave Portal</span>
+          <div className="flex flex-col items-center justify-center gap-1">
+            <div className="flex items-center justify-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-[#C59B27]" />
+              <span>Hindu College, Amritsar • Official Online Attendance & Leave Portal</span>
+            </div>
+            <p className="text-[11px] font-medium text-slate-400">
+              Develop by Hindu Innvotech © 2027
+            </p>
           </div>
         </footer>
-      </div>
-    );
-  }
 
   // --- AUTHENTICATED DASHBOARD ---
   return (
