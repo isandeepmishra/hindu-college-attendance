@@ -53,7 +53,7 @@ const db = getFirestore(app);
 
 // --- Security & Quota Settings ---
 const PRINCIPAL_PIN = '1234'; // <-- Principal View ka 4-digit PIN
-const OPERATOR_PIN = '5678';  // <-- Operator / Data Feeder ka 4-digit PIN (Login & Delete ke liye)
+const OPERATOR_PIN = '0123';  // <-- Operator / Data Feeder ka 4-digit PIN (Login & Delete ke liye)
 
 const DEFAULT_CASUAL_QUOTA = 12;
 
