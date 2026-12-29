@@ -53,24 +53,17 @@ const db = getFirestore(app);
 
 // --- Security & Quota Settings ---
 const PRINCIPAL_PIN = '1234'; // <-- Principal View ka 4-digit PIN
-const OPERATOR_PIN = '0123';  // <-- Operator / Data Feeder ka 4-digit PIN (Login & Delete ke liye)
+const OPERATOR_PIN = '5678';  // <-- Operator / Data Feeder ka 4-digit PIN (Login & Delete ke liye)
 
-const DEFAULT_LEAVE_QUOTA = {
-  'Casual Leave': 12,
-  'Medical Leave': 10,
-  'Earned Leave': 15,
-  'Station Leave': 5,
-  'Half Day': 6,
-};
+const DEFAULT_CASUAL_QUOTA = 12;
 
 // --- Constants & Seed Data ---
 const DEPARTMENTS = ['All', 'Teaching', 'Non-Teaching'];
 const LEAVE_TYPES = [
   'Casual Leave',
-  'Medical Leave',
-  'Earned Leave',
   'Station Leave',
   'Half Day',
+  'Medical Leave',
 ];
 const ATTENDANCE_STATUSES = ['Present', 'On Leave', 'Absent', 'Half Day'];
 
@@ -84,11 +77,21 @@ const getTodayString = () => {
 
 const generateRandomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 
-const getLeaveDaysCount = (startDate, endDate) => {
+const getLeaveDaysCount = (startDate, endDate, leaveType = '', customDays = null) => {
+  if (leaveType === 'Half Day') return 0.5;
+  if (leaveType === 'Medical Leave' && customDays !== null && customDays !== undefined && customDays !== '') {
+    const parsed = Number(customDays);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
   if (!startDate || !endDate) return 1;
   const start = new Date(startDate + 'T00:00:00');
   const end = new Date(endDate + 'T00:00:00');
   return Math.max(1, Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1);
+};
+
+const formatDays = (num) => {
+  const n = Number(num || 0);
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 
 const SEED_STAFF = [
@@ -182,6 +185,7 @@ export default function App() {
     leaveType: 'Casual Leave',
     startDate: getTodayString(),
     endDate: getTodayString(),
+    medicalDays: '1',
     reason: '',
   });
   const [submittingEmpLeave, setSubmittingEmpLeave] = useState(false);
@@ -199,6 +203,7 @@ export default function App() {
     leaveType: 'Casual Leave',
     startDate: getTodayString(),
     endDate: getTodayString(),
+    medicalDays: '1',
     reason: '',
   });
   const [submittingLeave, setSubmittingLeave] = useState(false);
@@ -278,41 +283,47 @@ export default function App() {
     [staffList]
   );
 
-  const getStaffLeaveBalance = (staffObj) => {
+  // Casual Leave is the main balance (Station Leave & Half Day deduct from CL; Medical Leave is employee-entered total taken)
+  const getStaffLeaveSummary = (staffObj) => {
     const staffId = typeof staffObj === 'object' ? staffObj?.id : staffObj;
-    const customCL =
+    const rawCL =
       typeof staffObj === 'object' && staffObj?.casualQuota !== undefined
         ? Number(staffObj.casualQuota)
         : staffList.find((s) => s.id === staffId)?.casualQuota;
 
-    const balance = {};
-    Object.keys(DEFAULT_LEAVE_QUOTA).forEach((type) => {
-      const total =
-        type === 'Casual Leave' && customCL !== undefined && !Number.isNaN(customCL)
-          ? Number(customCL)
-          : DEFAULT_LEAVE_QUOTA[type];
-      balance[type] = {
-        total,
-        used: 0,
-        remaining: total,
-      };
-    });
+    const totalCL = rawCL !== undefined && !Number.isNaN(rawCL) ? Number(rawCL) : DEFAULT_CASUAL_QUOTA;
+    let usedCL = 0;
+    let stationUsed = 0;
+    let halfDayCount = 0;
+    let medicalUsed = 0;
 
-    if (!staffId) return balance;
-
-    leaveRequests.forEach((l) => {
-      if (l.staffId === staffId && l.status === 'Approved') {
-        const diffDays = getLeaveDaysCount(l.startDate, l.endDate);
-        if (balance[l.leaveType]) {
-          balance[l.leaveType].used += diffDays;
-          balance[l.leaveType].remaining = Math.max(
-            0,
-            balance[l.leaveType].total - balance[l.leaveType].used
-          );
+    if (staffId) {
+      leaveRequests.forEach((l) => {
+        if (l.staffId === staffId && l.status === 'Approved') {
+          if (l.leaveType === 'Casual Leave') {
+            usedCL += getLeaveDaysCount(l.startDate, l.endDate, l.leaveType);
+          } else if (l.leaveType === 'Station Leave') {
+            const d = getLeaveDaysCount(l.startDate, l.endDate, l.leaveType);
+            stationUsed += d;
+            usedCL += d;
+          } else if (l.leaveType === 'Half Day') {
+            halfDayCount += 1;
+            usedCL += 0.5;
+          } else if (l.leaveType === 'Medical Leave') {
+            medicalUsed += getLeaveDaysCount(l.startDate, l.endDate, l.leaveType, l.medicalDays);
+          }
         }
-      }
-    });
-    return balance;
+      });
+    }
+
+    return {
+      totalCL,
+      usedCL,
+      remainingCL: Math.max(0, totalCL - usedCL),
+      stationUsed,
+      halfDayCount,
+      medicalUsed,
+    };
   };
 
   const handleUpdateCasualQuota = async () => {
@@ -398,7 +409,9 @@ export default function App() {
           leaveType: activeLeave?.leaveType || 'Marked On Leave',
           startDate: activeLeave?.startDate || selectedDate,
           endDate: activeLeave?.endDate || selectedDate,
-          days: activeLeave ? getLeaveDaysCount(activeLeave.startDate, activeLeave.endDate) : 1,
+          days: activeLeave
+            ? getLeaveDaysCount(activeLeave.startDate, activeLeave.endDate, activeLeave.leaveType, activeLeave.medicalDays)
+            : 1,
           status: activeLeave?.status || 'Marked Manually',
         };
       });
@@ -438,8 +451,8 @@ export default function App() {
   );
 
   // Employee Leave Balance & History
-  const myLeaveBalance = useMemo(() => {
-    return getStaffLeaveBalance(loggedInEmployee);
+  const myLeaveSummary = useMemo(() => {
+    return getStaffLeaveSummary(loggedInEmployee);
   }, [leaveRequests, loggedInEmployee, staffList]);
 
   const myLeaveHistory = useMemo(() => {
@@ -579,13 +592,16 @@ export default function App() {
     }
   };
 
-  // --- Existing App Handlers ---
+  // --- Leave Submission Handlers ---
   const handleEmpSubmitLeave = async (e) => {
     e.preventDefault();
     if (!loggedInEmployee || !empLeaveForm.reason.trim()) {
       showToast('Please enter a reason for leave.', 'error');
       return;
     }
+    const isMedical = empLeaveForm.leaveType === 'Medical Leave';
+    const medicalDaysNum = isMedical ? Math.max(0.5, Number(empLeaveForm.medicalDays) || 1) : null;
+
     setSubmittingEmpLeave(true);
     try {
       await addDoc(collection(db, 'leaves'), {
@@ -595,7 +611,8 @@ export default function App() {
         department: loggedInEmployee.department || '',
         leaveType: empLeaveForm.leaveType,
         startDate: empLeaveForm.startDate,
-        endDate: empLeaveForm.endDate,
+        endDate: empLeaveForm.leaveType === 'Half Day' ? empLeaveForm.startDate : empLeaveForm.endDate,
+        ...(isMedical ? { medicalDays: medicalDaysNum } : {}),
         reason: empLeaveForm.reason.trim(),
         status: 'Pending',
         remarks: '',
@@ -605,6 +622,7 @@ export default function App() {
         leaveType: 'Casual Leave',
         startDate: selectedDate,
         endDate: selectedDate,
+        medicalDays: '1',
         reason: '',
       });
       showToast('Leave request sent live to Principal!', 'success');
@@ -650,6 +668,9 @@ export default function App() {
       showToast('Please select a staff member and provide a reason.', 'error');
       return;
     }
+    const isMedical = leaveForm.leaveType === 'Medical Leave';
+    const medicalDaysNum = isMedical ? Math.max(0.5, Number(leaveForm.medicalDays) || 1) : null;
+
     setSubmittingLeave(true);
     try {
       const member = activeStaff.find((s) => s.id === leaveForm.staffId);
@@ -660,7 +681,8 @@ export default function App() {
         department: member?.department || '',
         leaveType: leaveForm.leaveType,
         startDate: leaveForm.startDate,
-        endDate: leaveForm.endDate,
+        endDate: leaveForm.leaveType === 'Half Day' ? leaveForm.startDate : leaveForm.endDate,
+        ...(isMedical ? { medicalDays: medicalDaysNum } : {}),
         reason: leaveForm.reason.trim(),
         status: 'Pending',
         remarks: '',
@@ -671,6 +693,7 @@ export default function App() {
         leaveType: 'Casual Leave',
         startDate: selectedDate,
         endDate: selectedDate,
+        medicalDays: '1',
         reason: '',
       });
       showToast('Leave request sent live to Principal!', 'success');
@@ -713,7 +736,7 @@ export default function App() {
         department: staffForm.department,
         staffType: staffForm.staffType,
         subject: staffForm.subject.trim() || staffForm.department,
-        casualQuota: Number(staffForm.casualQuota) || 12,
+        casualQuota: Number(staffForm.casualQuota) || DEFAULT_CASUAL_QUOTA,
         isDeleted: false,
         createdAt: new Date().toISOString(),
       });
@@ -851,7 +874,6 @@ export default function App() {
             </div>
           ) : !welcomeLoginView ? (
             <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-3 gap-5">
-              {/* Operator Login Card */}
               <button
                 onClick={() => {
                   setWelcomeLoginView('operator');
@@ -874,7 +896,6 @@ export default function App() {
                 </span>
               </button>
 
-              {/* Staff Login Card */}
               <button
                 onClick={() => {
                   setWelcomeLoginView('employee');
@@ -898,7 +919,6 @@ export default function App() {
                 </span>
               </button>
 
-              {/* Principal Login Card */}
               <button
                 onClick={() => {
                   setWelcomeLoginView('principal');
@@ -1120,7 +1140,6 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 self-start md:self-auto print:hidden">
-              {/* Principal can open Operator / Data Feeder directly */}
               {role === 'principal' && (
                 <button
                   onClick={() => setRole('operator')}
@@ -1131,7 +1150,6 @@ export default function App() {
                 </button>
               )}
 
-              {/* Operator / Data Feeder can open Principal View (PIN protected) */}
               {role === 'operator' && (
                 <button
                   onClick={() => {
@@ -1336,7 +1354,7 @@ export default function App() {
               <div className="max-w-2xl bg-white rounded-xl border border-slate-200 shadow-sm p-6">
                 <h2 className="text-lg font-bold text-[#0F2547] mb-1">Submit Staff Leave Entry</h2>
                 <p className="text-xs text-slate-500 mb-5">
-                  Entries submitted here are immediately sent live to Dr. Rakesh Kumar (Principal) for approval.
+                  Station Leave aur Half Day (0.5) aapki Casual Leave se cut hongi. Medical Leave ke din khud enter karein.
                 </p>
                 <form onSubmit={handleSubmitLeave} className="space-y-4">
                   <div>
@@ -1369,7 +1387,9 @@ export default function App() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {leaveForm.leaveType === 'Half Day' ? 'Date *' : 'Start Date *'}
+                      </label>
                       <input
                         type="date"
                         required
@@ -1378,17 +1398,33 @@ export default function App() {
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
-                      <input
-                        type="date"
-                        required
-                        min={leaveForm.startDate}
-                        value={leaveForm.endDate}
-                        onChange={(e) => setLeaveForm({ ...leaveForm, endDate: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                      />
-                    </div>
+                    {leaveForm.leaveType === 'Medical Leave' ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Medical Days *</label>
+                        <input
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          required
+                          placeholder="e.g. 3"
+                          value={leaveForm.medicalDays}
+                          onChange={(e) => setLeaveForm({ ...leaveForm, medicalDays: e.target.value })}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 font-semibold"
+                        />
+                      </div>
+                    ) : leaveForm.leaveType !== 'Half Day' ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
+                        <input
+                          type="date"
+                          required
+                          min={leaveForm.startDate}
+                          value={leaveForm.endDate}
+                          onChange={(e) => setLeaveForm({ ...leaveForm, endDate: e.target.value })}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
+                        />
+                      </div>
+                    ) : null}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Reason / Application Summary *</label>
@@ -1424,32 +1460,39 @@ export default function App() {
                       <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider border-b border-slate-200">
                         <th className="py-3 px-4 font-semibold">Staff Member</th>
                         <th className="py-3 px-4 font-semibold">Leave Details</th>
+                        <th className="py-3 px-4 font-semibold">Days</th>
                         <th className="py-3 px-4 font-semibold">Reason</th>
                         <th className="py-3 px-4 font-semibold">Status</th>
                         <th className="py-3 px-4 font-semibold">Principal Remarks</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {leaveRequests.map((l) => (
-                        <tr key={l.id} className="hover:bg-slate-50/70">
-                          <td className="py-3.5 px-4">
-                            <div className="font-semibold text-sm text-[#0F2547]">{l.staffName}</div>
-                            <div className="text-xs text-slate-500">{l.department}</div>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <div className="text-xs font-semibold text-slate-800">{l.leaveType}</div>
-                            <div className="text-xs text-slate-500">
-                              {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">{l.reason}</td>
-                          <td className="py-3.5 px-4"><StatusBadge status={l.status} /></td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600 italic">{l.remarks || 'Awaiting review'}</td>
-                        </tr>
-                      ))}
+                      {leaveRequests.map((l) => {
+                        const d = getLeaveDaysCount(l.startDate, l.endDate, l.leaveType, l.medicalDays);
+                        return (
+                          <tr key={l.id} className="hover:bg-slate-50/70">
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-sm text-[#0F2547]">{l.staffName}</div>
+                              <div className="text-xs text-slate-500">{l.department}</div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="text-xs font-semibold text-slate-800">{l.leaveType}</div>
+                              <div className="text-xs text-slate-500">
+                                {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-xs font-bold text-amber-700">
+                              {formatDays(d)} {d === 1 ? 'Day' : 'Days'}
+                            </td>
+                            <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">{l.reason}</td>
+                            <td className="py-3.5 px-4"><StatusBadge status={l.status} /></td>
+                            <td className="py-3.5 px-4 text-xs text-slate-600 italic">{l.remarks || 'Awaiting review'}</td>
+                          </tr>
+                        );
+                      })}
                       {leaveRequests.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-10 text-center text-sm text-slate-500">No leave entries submitted yet.</td>
+                          <td colSpan={6} className="py-10 text-center text-sm text-slate-500">No leave entries submitted yet.</td>
                         </tr>
                       )}
                     </tbody>
@@ -1640,7 +1683,7 @@ export default function App() {
                                   type="button"
                                   onClick={() => {
                                     setSelectedStaffCard(s);
-                                    setEditCasualQuota(String(s.casualQuota ?? DEFAULT_LEAVE_QUOTA['Casual Leave']));
+                                    setEditCasualQuota(String(s.casualQuota ?? DEFAULT_CASUAL_QUOTA));
                                   }}
                                   className="text-left group cursor-pointer"
                                   title="Click to view login details & leave balance"
@@ -1740,18 +1783,42 @@ export default function App() {
               </div>
             </div>
 
-            {/* Remaining Leave Balance Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-              {Object.keys(myLeaveBalance).map((type) => (
-                <div key={type} className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-                  <p className="text-xs font-semibold text-slate-500">{type}</p>
-                  <p className="text-2xl font-bold text-[#0F2547] mt-1">
-                    {myLeaveBalance[type].remaining}
-                    <span className="text-xs font-normal text-slate-400"> / {myLeaveBalance[type].total} left</span>
+            {/* Simplified Leave Balance Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-white rounded-xl border-2 border-[#0F2547]/20 p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-[#0F2547] uppercase tracking-wider">Casual Leave Balance</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Station Leave & Half Day (0.5) isi se cut hoti hain
+                    </p>
+                  </div>
+                  <p className="text-3xl font-bold text-[#0F2547]">
+                    {formatDays(myLeaveSummary.remainingCL)}
+                    <span className="text-xs font-normal text-slate-400"> / {formatDays(myLeaveSummary.totalCL)} left</span>
                   </p>
-                  <p className="text-[11px] text-amber-700 mt-1">Used: {myLeaveBalance[type].used}</p>
                 </div>
-              ))}
+                <p className="text-xs text-amber-700 font-medium mt-2">
+                  Used: {formatDays(myLeaveSummary.usedCL)} days
+                  {myLeaveSummary.stationUsed > 0 ? ` (Station: ${formatDays(myLeaveSummary.stationUsed)})` : ''}
+                  {myLeaveSummary.halfDayCount > 0 ? ` (Half Day: ${myLeaveSummary.halfDayCount})` : ''}
+                </p>
+              </div>
+
+              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-[#0F2547] uppercase tracking-wider">Medical Leave Taken</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Employee khud feed karein ki kitne din ki medical leave leni hai
+                    </p>
+                  </div>
+                  <p className="text-3xl font-bold text-rose-700">
+                    {formatDays(myLeaveSummary.medicalUsed)}
+                    <span className="text-xs font-normal text-slate-400"> days</span>
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -1774,7 +1841,9 @@ export default function App() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {empLeaveForm.leaveType === 'Half Day' ? 'Date *' : 'Start Date *'}
+                      </label>
                       <input
                         type="date"
                         required
@@ -1783,17 +1852,37 @@ export default function App() {
                         className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
-                      <input
-                        type="date"
-                        required
-                        min={empLeaveForm.startDate}
-                        value={empLeaveForm.endDate}
-                        onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, endDate: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
-                      />
-                    </div>
+                    {empLeaveForm.leaveType === 'Medical Leave' ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Medical Days *</label>
+                        <input
+                          type="number"
+                          min="0.5"
+                          step="0.5"
+                          required
+                          placeholder="e.g. 3"
+                          value={empLeaveForm.medicalDays}
+                          onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, medicalDays: e.target.value })}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50 font-semibold"
+                        />
+                      </div>
+                    ) : empLeaveForm.leaveType !== 'Half Day' ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">End Date *</label>
+                        <input
+                          type="date"
+                          required
+                          min={empLeaveForm.startDate}
+                          value={empLeaveForm.endDate}
+                          onChange={(e) => setEmpLeaveForm({ ...empLeaveForm, endDate: e.target.value })}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-slate-50"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex items-end pb-2 text-xs font-semibold text-amber-700">
+                        0.5 Day CL se cut hoga
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Reason *</label>
@@ -1827,24 +1916,31 @@ export default function App() {
                       <tr className="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
                         <th className="py-3 px-4">Type</th>
                         <th className="py-3 px-4">Dates</th>
+                        <th className="py-3 px-4">Days</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4">Principal Remarks</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {myLeaveHistory.map((l) => (
-                        <tr key={l.id}>
-                          <td className="py-3 px-4 font-semibold text-[#0F2547]">{l.leaveType}</td>
-                          <td className="py-3 px-4 text-xs text-slate-600">
-                            {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
-                          </td>
-                          <td className="py-3 px-4"><StatusBadge status={l.status} /></td>
-                          <td className="py-3 px-4 text-xs text-slate-500 italic">{l.remarks || 'Pending'}</td>
-                        </tr>
-                      ))}
+                      {myLeaveHistory.map((l) => {
+                        const d = getLeaveDaysCount(l.startDate, l.endDate, l.leaveType, l.medicalDays);
+                        return (
+                          <tr key={l.id}>
+                            <td className="py-3 px-4 font-semibold text-[#0F2547]">{l.leaveType}</td>
+                            <td className="py-3 px-4 text-xs text-slate-600">
+                              {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                            </td>
+                            <td className="py-3 px-4 text-xs font-bold text-amber-700">
+                              {formatDays(d)} {d === 1 ? 'Day' : 'Days'}
+                            </td>
+                            <td className="py-3 px-4"><StatusBadge status={l.status} /></td>
+                            <td className="py-3 px-4 text-xs text-slate-500 italic">{l.remarks || 'Pending'}</td>
+                          </tr>
+                        );
+                      })}
                       {myLeaveHistory.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
+                          <td colSpan={5} className="py-8 text-center text-sm text-slate-500">
                             Abhi tak koi leave apply nahi ki gayi hai.
                           </td>
                         </tr>
@@ -1875,7 +1971,6 @@ export default function App() {
                 </div>
                 <div className="text-2xl font-bold text-emerald-700">{kpiStats.present}</div>
               </div>
-              {/* Clickable On Leave Card */}
               <button
                 type="button"
                 onClick={() => setShowOnLeaveModal(true)}
@@ -1920,44 +2015,50 @@ export default function App() {
                 <div className="p-8 text-center text-sm text-slate-500">All leave requests have been reviewed.</div>
               ) : (
                 <div className="divide-y divide-slate-200">
-                  {pendingQueue.map((leave) => (
-                    <div key={leave.id} className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                      <div className="space-y-1.5 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-[#0F2547] text-sm">{leave.staffName}</span>
-                          <DeptBadge dept={leave.department} />
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{leave.leaveType}</span>
+                  {pendingQueue.map((leave) => {
+                    const days = getLeaveDaysCount(leave.startDate, leave.endDate, leave.leaveType, leave.medicalDays);
+                    return (
+                      <div key={leave.id} className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        <div className="space-y-1.5 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#0F2547] text-sm">{leave.staffName}</span>
+                            <DeptBadge dept={leave.department} />
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">{leave.leaveType}</span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                              {formatDays(days)} {days === 1 ? 'Day' : 'Days'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            {leave.designation} • <span className="font-semibold text-slate-700">{leave.startDate}{leave.endDate !== leave.startDate ? ` to ${leave.endDate}` : ''}</span>
+                          </p>
+                          <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">{leave.reason}</p>
                         </div>
-                        <p className="text-xs text-slate-500">
-                          {leave.designation} • <span className="font-semibold text-slate-700">{leave.startDate}{leave.endDate !== leave.startDate ? ` to ${leave.endDate}` : ''}</span>
-                        </p>
-                        <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">{leave.reason}</p>
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:w-[400px] shrink-0">
-                        <input
-                          type="text"
-                          placeholder="Optional remarks..."
-                          value={remarksMap[leave.id] || ''}
-                          onChange={(e) => setRemarksMap((prev) => ({ ...prev, [leave.id]: e.target.value }))}
-                          className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
-                        />
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleLeaveDecision(leave, 'Approved')}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            <Check className="w-4 h-4" /> Approve
-                          </button>
-                          <button
-                            onClick={() => handleLeaveDecision(leave, 'Disapproved')}
-                            className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            <X className="w-4 h-4" /> Disapprove
-                          </button>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 lg:w-[400px] shrink-0">
+                          <input
+                            type="text"
+                            placeholder="Optional remarks..."
+                            value={remarksMap[leave.id] || ''}
+                            onChange={(e) => setRemarksMap((prev) => ({ ...prev, [leave.id]: e.target.value }))}
+                            className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                          />
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleLeaveDecision(leave, 'Approved')}
+                              className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              <Check className="w-4 h-4" /> Approve
+                            </button>
+                            <button
+                              onClick={() => handleLeaveDecision(leave, 'Disapproved')}
+                              className="flex-1 sm:flex-none flex items-center justify-center gap-1 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              <X className="w-4 h-4" /> Disapprove
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1966,7 +2067,7 @@ export default function App() {
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-slate-50/60">
                 <div>
                   <h2 className="text-base font-bold text-[#0F2547]">Daily Attendance Overview</h2>
-                  <p className="text-xs text-slate-500">Click any staff member's name to view remaining leave balance & dates taken</p>
+                  <p className="text-xs text-slate-500">Click any staff member's name to view remaining Casual Leave & leave dates taken</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 print:hidden">
                   <div className="relative">
@@ -2059,124 +2160,118 @@ export default function App() {
       </footer>
 
       {/* Principal Clicked Employee Leave Details & History Modal */}
-      {principalSelectedStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
-          <div className="w-full max-w-2xl bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27] shrink-0">
-              <div>
-                <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
-                  Employee Leave Record • Hindu College, Amritsar
-                </p>
-                <h3 className="text-base font-bold">{principalSelectedStaff.name}</h3>
-                <p className="text-xs text-slate-200">
-                  {principalSelectedStaff.designation} • {principalSelectedStaff.department}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPrincipalSelectedStaff(null)}
-                className="text-slate-300 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto space-y-5">
-              {/* Remaining Leave Balance */}
-              <div>
-                <h4 className="text-xs font-bold text-[#0F2547] uppercase tracking-wider mb-2.5">
-                  Remaining Leave Balance
-                </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                  {Object.entries(getStaffLeaveBalance(principalSelectedStaff)).map(
-                    ([type, info]) => (
-                      <div
-                        key={type}
-                        className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center"
-                      >
-                        <p className="text-[11px] font-semibold text-slate-600">{type}</p>
-                        <p className="text-xl font-bold text-[#0F2547] mt-0.5">
-                          {info.remaining}
-                          <span className="text-[10px] font-normal text-slate-400">
-                            {' '}
-                            / {info.total}
-                          </span>
-                        </p>
-                        <p className="text-[10px] text-amber-700 mt-0.5">
-                          Used: {info.used}
-                        </p>
-                      </div>
-                    )
-                  )}
+      {principalSelectedStaff && (() => {
+        const sum = getStaffLeaveSummary(principalSelectedStaff);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+            <div className="w-full max-w-2xl bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+              <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27] shrink-0">
+                <div>
+                  <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
+                    Employee Leave Record • Hindu College, Amritsar
+                  </p>
+                  <h3 className="text-base font-bold">{principalSelectedStaff.name}</h3>
+                  <p className="text-xs text-slate-200">
+                    {principalSelectedStaff.designation} • {principalSelectedStaff.department}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setPrincipalSelectedStaff(null)}
+                  className="text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {/* Leave Dates Taken History */}
-              <div>
-                <h4 className="text-xs font-bold text-[#0F2547] uppercase tracking-wider mb-2.5">
-                  Leave History — Dates Taken ({principalSelectedStaffHistory.length})
-                </h4>
-                {principalSelectedStaffHistory.length === 0 ? (
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-xs text-slate-500">
-                    Is employee ne abhi tak koi leave nahi li hai.
-                  </div>
-                ) : (
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
-                            <th className="py-2.5 px-3 font-semibold">Type</th>
-                            <th className="py-2.5 px-3 font-semibold">Dates (Kis Din)</th>
-                            <th className="py-2.5 px-3 font-semibold">Days</th>
-                            <th className="py-2.5 px-3 font-semibold">Status</th>
-                            <th className="py-2.5 px-3 font-semibold">Reason</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {principalSelectedStaffHistory.map((l) => {
-                            const days = getLeaveDaysCount(l.startDate, l.endDate);
-                            return (
-                              <tr key={l.id} className="hover:bg-slate-50">
-                                <td className="py-2.5 px-3 font-semibold text-[#0F2547]">
-                                  {l.leaveType}
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                                  {l.startDate}
-                                  {l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
-                                </td>
-                                <td className="py-2.5 px-3 font-bold text-amber-700">
-                                  {days} {days === 1 ? 'Day' : 'Days'}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  <StatusBadge status={l.status} />
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-600 max-w-[180px]">
-                                  {l.reason}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+              <div className="p-5 overflow-y-auto space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-[#0F2547]">Casual Leave Balance</p>
+                      <p className="text-[10px] text-slate-500">
+                        Station Leave & Half Day (0.5) isi se cut hoti hain
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-2xl font-bold text-[#0F2547]">
+                        {formatDays(sum.remainingCL)}
+                        <span className="text-xs font-normal text-slate-400"> / {formatDays(sum.totalCL)}</span>
+                      </p>
+                      <p className="text-[10px] text-amber-700 font-semibold">Used: {formatDays(sum.usedCL)}</p>
                     </div>
                   </div>
-                )}
-              </div>
+                  <div className="bg-rose-50/60 border border-rose-200 rounded-xl p-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-rose-800">Medical Leave Taken</p>
+                      <p className="text-[10px] text-slate-500">Employee dwara feed kiye gaye total din</p>
+                    </div>
+                    <p className="text-2xl font-bold text-rose-700">
+                      {formatDays(sum.medicalUsed)}
+                      <span className="text-xs font-normal text-slate-500"> days</span>
+                    </p>
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setPrincipalSelectedStaff(null)}
-                className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
-              >
-                Close
-              </button>
+                <div>
+                  <h4 className="text-xs font-bold text-[#0F2547] uppercase tracking-wider mb-2.5">
+                    Leave History — Dates Taken ({principalSelectedStaffHistory.length})
+                  </h4>
+                  {principalSelectedStaffHistory.length === 0 ? (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-xs text-slate-500">
+                      Is employee ne abhi tak koi leave nahi li hai.
+                    </div>
+                  ) : (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+                              <th className="py-2.5 px-3 font-semibold">Type</th>
+                              <th className="py-2.5 px-3 font-semibold">Dates (Kis Din)</th>
+                              <th className="py-2.5 px-3 font-semibold">Days</th>
+                              <th className="py-2.5 px-3 font-semibold">Status</th>
+                              <th className="py-2.5 px-3 font-semibold">Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {principalSelectedStaffHistory.map((l) => {
+                              const days = getLeaveDaysCount(l.startDate, l.endDate, l.leaveType, l.medicalDays);
+                              return (
+                                <tr key={l.id} className="hover:bg-slate-50">
+                                  <td className="py-2.5 px-3 font-semibold text-[#0F2547]">{l.leaveType}</td>
+                                  <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                                    {l.startDate}{l.endDate !== l.startDate ? ` to ${l.endDate}` : ''}
+                                  </td>
+                                  <td className="py-2.5 px-3 font-bold text-amber-700">
+                                    {formatDays(days)} {days === 1 ? 'Day' : 'Days'}
+                                  </td>
+                                  <td className="py-2.5 px-3"><StatusBadge status={l.status} /></td>
+                                  <td className="py-2.5 px-3 text-slate-600 max-w-[180px]">{l.reason}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPrincipalSelectedStaff(null)}
+                  className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* Switch to Principal PIN Modal (when logged in as Operator) */}
+      {/* Switch to Principal PIN Modal */}
       {showSwitchPrincipalModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-6">
@@ -2280,7 +2375,7 @@ export default function App() {
                       </p>
                     </div>
                     <div className="text-right shrink-0 bg-white border border-amber-300 rounded-lg px-3 py-1.5">
-                      <p className="text-lg font-bold text-amber-700 leading-none">{item.days}</p>
+                      <p className="text-lg font-bold text-amber-700 leading-none">{formatDays(item.days)}</p>
                       <p className="text-[10px] font-semibold text-slate-500 uppercase mt-0.5">
                         {item.days === 1 ? 'Day' : 'Days'}
                       </p>
@@ -2400,112 +2495,120 @@ export default function App() {
       )}
 
       {/* Staff Login & Leave Balance Card Modal (Screenshot Ready) */}
-      {selectedStaffCard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
-          <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden">
-            <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27]">
-              <div>
-                <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
-                  Hindu College, Amritsar
-                </p>
-                <h3 className="text-base font-bold">{selectedStaffCard.name}</h3>
-                <p className="text-xs text-slate-200">
-                  {selectedStaffCard.designation} • {selectedStaffCard.department}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedStaffCard(null)}
-                className="text-slate-300 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3 bg-amber-50/70 border border-[#C59B27]/50 rounded-xl p-3.5">
+      {selectedStaffCard && (() => {
+        const sum = getStaffLeaveSummary(selectedStaffCard);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 print:hidden">
+            <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0F2547] shadow-2xl overflow-hidden">
+              <div className="bg-[#0F2547] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#C59B27]">
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                    Login Mobile / ID
+                  <p className="text-[11px] font-semibold text-[#E8D5A3] uppercase tracking-wider">
+                    Hindu College, Amritsar
                   </p>
-                  <p className="text-sm font-bold text-[#0F2547] break-all mt-0.5">
-                    {selectedStaffCard.mobile || selectedStaffCard.id}
-                  </p>
-                </div>
-                <div className="border-l border-[#C59B27]/40 pl-3">
-                  <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                    4-Digit PIN
-                  </p>
-                  <p className="text-xl font-bold text-amber-800 tracking-[0.2em] mt-0.5">
-                    {selectedStaffCard.pin || '1234'}
+                  <h3 className="text-base font-bold">{selectedStaffCard.name}</h3>
+                  <p className="text-xs text-slate-200">
+                    {selectedStaffCard.designation} • {selectedStaffCard.department}
                   </p>
                 </div>
+                <button
+                  onClick={() => setSelectedStaffCard(null)}
+                  className="text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {/* Edit Casual Leave Quota (Feeder Control) */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+              <div className="p-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3 bg-amber-50/70 border border-[#C59B27]/50 rounded-xl p-3.5">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                      Login Mobile / ID
+                    </p>
+                    <p className="text-sm font-bold text-[#0F2547] break-all mt-0.5">
+                      {selectedStaffCard.mobile || selectedStaffCard.id}
+                    </p>
+                  </div>
+                  <div className="border-l border-[#C59B27]/40 pl-3">
+                    <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                      4-Digit PIN
+                    </p>
+                    <p className="text-xl font-bold text-amber-800 tracking-[0.2em] mt-0.5">
+                      {selectedStaffCard.pin || '1234'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Edit Casual Leave Quota (Feeder Control) */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#0F2547]">Set Casual Leave Quota</p>
+                    <p className="text-[10px] text-slate-500">Is employee ka saalana CL quota badlein</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="365"
+                      value={editCasualQuota}
+                      onChange={(e) => setEditCasualQuota(e.target.value)}
+                      className="w-16 px-2 py-1.5 text-center text-sm font-bold border border-slate-300 rounded-lg bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleUpdateCasualQuota}
+                      disabled={savingQuota}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer disabled:opacity-60"
+                    >
+                      {savingQuota ? '...' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Simplified Current Leave Balance */}
                 <div>
-                  <p className="text-xs font-bold text-[#0F2547]">Set Casual Leave Quota</p>
-                  <p className="text-[10px] text-slate-500">Is employee ka saalana CL quota badlein</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    max="365"
-                    value={editCasualQuota}
-                    onChange={(e) => setEditCasualQuota(e.target.value)}
-                    className="w-16 px-2 py-1.5 text-center text-sm font-bold border border-slate-300 rounded-lg bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleUpdateCasualQuota}
-                    disabled={savingQuota}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer disabled:opacity-60"
-                  >
-                    {savingQuota ? '...' : 'Save'}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-bold text-[#0F2547] mb-2">
-                  Current Leave Balance
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(getStaffLeaveBalance(selectedStaffCard)).map(
-                    ([type, info]) => (
-                      <div
-                        key={type}
-                        className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between"
-                      >
-                        <div>
-                          <p className="text-[11px] font-semibold text-slate-600">
-                            {type}
-                          </p>
-                          <p className="text-[10px] text-slate-400">
-                            Used: {info.used} / {info.total}
-                          </p>
-                        </div>
-                        <span className="text-base font-bold text-[#0F2547]">
-                          {info.remaining}
-                        </span>
+                  <p className="text-xs font-bold text-[#0F2547] mb-2">
+                    Current Leave Balance
+                  </p>
+                  <div className="grid grid-cols-1 gap-2">
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-3 flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-bold text-[#0F2547]">Casual Leave</p>
+                        <p className="text-[10px] text-slate-500">
+                          Used: {formatDays(sum.usedCL)} / {formatDays(sum.totalCL)} • Station Leave & Half Day (0.5) isi se cut hoti hain
+                        </p>
                       </div>
-                    )
-                  )}
-                </div>
-              </div>
+                      <span className="text-xl font-bold text-[#0F2547]">
+                        {formatDays(sum.remainingCL)}
+                      </span>
+                    </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedStaffCard(null)}
-                className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
-              >
-                Close Card
-              </button>
+                    <div className="bg-rose-50/60 border border-rose-200 rounded-lg px-3.5 py-3 flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-bold text-rose-800">Medical Leave Taken</p>
+                        <p className="text-[10px] text-slate-500">
+                          Employee khud feed karein ki kitne din ki leni hai
+                        </p>
+                      </div>
+                      <span className="text-xl font-bold text-rose-700">
+                        {formatDays(sum.medicalUsed)}
+                        <span className="text-[10px] font-normal text-slate-500"> days</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedStaffCard(null)}
+                  className="w-full py-2.5 text-sm font-semibold rounded-lg bg-[#0F2547] text-white hover:bg-[#163461] cursor-pointer"
+                >
+                  Close Card
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
